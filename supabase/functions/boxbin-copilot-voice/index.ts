@@ -142,13 +142,15 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
     for (const job of jobs.values()) job.abort(); jobs.clear(); pending.clear(); cancelled.clear();
     if (previous.input || previous.output || previous.audio) {
       turns++;
-      send({ type: 'turn_complete', id: previous.id, input: previous.input, interrupted, answer: {
-        reply: previous.output || (interrupted ? localized('Response interrupted.', 'Respuesta interrumpida.') : localized('Voice response transcript unavailable.', 'Respuesta de voz sin transcripción disponible.')),
-        ...(previous.responseTimeMs === undefined ? {} : { responseTimeMs: previous.responseTimeMs, responseTimeKind: 'voice' }),
-        suggestedActions: [], suggestedQuestions: [], actionProposal: interrupted ? null : previous.tools.proposal,
-        sources: previous.tools.sources, searchSuggestions: previous.tools.searchSuggestions, isValuation: !!previous.tools.sources.length,
-        assistantName: previous.tools.updatedAssistantName || assistantName
-      } });
+      send({
+        type: 'turn_complete', id: previous.id, input: previous.input, interrupted, answer: {
+          reply: previous.output || (interrupted ? localized('Response interrupted.', 'Respuesta interrumpida.') : localized('Voice response transcript unavailable.', 'Respuesta de voz sin transcripción disponible.')),
+          ...(previous.responseTimeMs === undefined ? {} : { responseTimeMs: previous.responseTimeMs, responseTimeKind: 'voice' }),
+          suggestedActions: [], suggestedQuestions: [], actionProposal: interrupted ? null : previous.tools.proposal,
+          sources: previous.tools.sources, searchSuggestions: previous.tools.searchSuggestions, isValuation: !!previous.tools.sources.length,
+          assistantName: previous.tools.updatedAssistantName || assistantName
+        }
+      });
     }
     turn = newTurn();
     if (turns >= 20) { send({ type: 'ended', message: localized('This voice session ended. Start another call or open a new chat.', 'Terminó esta sesión de voz. Puedes iniciar otra llamada o abrir un chat nuevo.') }); close(); }
@@ -204,7 +206,8 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         typeof getAssistantName === 'function'
           ? getAssistantName(ctx)
           : Promise.resolve({ name: DEFAULT_ASSISTANT_NAME, isCustom: false }),
-        data.resumeToken ? openResumePayload(data.resumeToken, ctx, scope, language) : Promise.resolve(undefined)
+        data.resumeToken ? openResumePayload(data.resumeToken, ctx, scope, language) : Promise.resolve(undefined),
+        rpc(ctx.db, 'copilot_take_quota', { p_actor: ctx.actor, p_kind: 'live_connections', p_limit: 60 })
       ]);
       initial = inv;
       assistantName = pref.name;
@@ -215,7 +218,6 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       if (elapsedSeconds >= entitlements.maxCallSeconds) {
         throw new CopilotError('COPILOT_CALL_TIME_LIMIT', 429);
       }
-      await rpc(ctx.db, 'copilot_take_quota', { p_actor: ctx.actor, p_kind: 'live_connections', p_limit: 60 });
       initialBlockCharged = Boolean(resumed);
       if (closed) return;
       const setup = liveSetup(initial, input.history, handle, language, assistantName, assistantIsCustom);
