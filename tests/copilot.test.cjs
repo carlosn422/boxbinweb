@@ -371,6 +371,8 @@ test('Gemini Live receives the selected language and cannot resume another langu
   const {liveSetup,sealResume,openResume}=loadTS('supabase/functions/_shared/copilot-live.ts',{'https://esm.sh/@supabase/supabase-js@2.109.0':{createClient(){}}},{Deno:{env:{get:name=>name==='GEMINI_API_KEY'?'server-key':undefined}}});
   const inventory={binsSummary:[],locationsSummary:[],itemsSample:[],inventoryMetrics:{}};
   assert.match(liveSetup(inventory,[]).systemInstruction.parts[0].text,/Selected response language: English/);
+  assert.equal(contract.detectLanguage('donde esta my backpack in the bin','es'),'en');
+  assert.equal(contract.detectLanguage('donde esta mi mochila en la caja','en'),'es');
   const es=liveSetup(inventory,[],undefined,'es');assert.match(es.systemInstruction.parts[0].text,/Selected response language: Spanish/);
   assert.equal(es.generationConfig.speechConfig.languageCode,undefined,'native audio selects language through instructions, not unsupported languageCode');
   const ctx={actor:A,owner:A};const token=await sealResume('handle',ctx,null,'es');

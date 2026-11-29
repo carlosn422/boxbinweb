@@ -310,6 +310,26 @@ export default function HomeScreen() {
     setIsRefreshing(false);
   };
 
+  // Validate active impersonation still has shared_access; clear automatically if revoked
+  useEffect(() => {
+    if (!userImpersonated?.ownerUserId || !currentUser?.uid) return;
+    let active = true;
+    void supabase
+      .from("shared_access")
+      .select("id")
+      .eq("ownerUserId", userImpersonated.ownerUserId)
+      .eq("grantedUserId", currentUser.uid)
+      .limit(1)
+      .then(({ data, error }) => {
+        if (!active || error) return;
+        if (!data || data.length === 0) {
+          localStorage.removeItem("impersonatedUser");
+          setUserImpersonated(null);
+        }
+      });
+    return () => { active = false; };
+  }, [userImpersonated?.ownerUserId, currentUser?.uid]);
+
   // --- EFFECTS ---
   useEffect(() => {
     if (activeTab === "bins") {
@@ -644,13 +664,15 @@ export default function HomeScreen() {
               </div>
               <StorageBinIllustration className="inventory-summary-art" />
             </div>
-            <Button
-              onClick={() => setIsAddBinModalOpen(true)}
-              className="inventory-new"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t("dashboard.new")}</span>
-            </Button>
+            {!userImpersonated && (
+              <Button
+                onClick={() => setIsAddBinModalOpen(true)}
+                className="inventory-new"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t("dashboard.new")}</span>
+              </Button>
+            )}
           </section>
 
           {/* Stat Cards: Locations & Total Items */}

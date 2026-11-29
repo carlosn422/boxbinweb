@@ -115,6 +115,21 @@ export function CopilotProposalFields({
         locationId: id,
         locationName: name
       })} />
+        {t === 'create_bin' && Array.isArray(d.items) && d.items.length > 0 && (
+          <div className="mt-2 rounded-xl border border-amber-200/80 bg-amber-50/70 p-2.5 text-xs">
+            <p className="font-semibold text-amber-950 mb-1.5">
+              +{d.items.length} {d.items.length === 1 ? 'item' : 'items'}
+            </p>
+            <ul className="space-y-1 text-slate-700">
+              {d.items.map((it: any, idx: number) => (
+                <li key={idx} className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">{it.name}</span>
+                  <span className="shrink-0 text-[11px] text-slate-500">x{it.cuantity || '1'}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         </>}
     {t === 'focus_bin_chat' && <p>{d.binName}</p>}
     {['generate_inventory_pdf', 'generate_image'].includes(t) && <p className="text-xs">{d.title}. {ct('reviewBeforeDownload')}</p>}

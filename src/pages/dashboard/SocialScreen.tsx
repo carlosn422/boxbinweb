@@ -1,9 +1,8 @@
-import { grantAccess, revokeAccess } from '@/services/recordService';
+import { grantAccess, listSharedAccess, revokeAccess } from '@/services/recordService';
 import { inventoryError } from '@/services/inventoryService';
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
-import { supabase } from "@/lib/supabase";
 import { useTranslation } from "react-i18next";
 import {
   Share2,
@@ -41,6 +40,8 @@ export default function SocialScreen() {
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [username, setUsername] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<{ id: string; name: string } | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -61,67 +62,18 @@ export default function SocialScreen() {
     if (!currentUser) return;
     try {
       setLoading(true);
+      const { sharedWithMe, sharedByMe } = await listSharedAccess();
+      setSharedAccounts(sharedWithMe);
+      setSharedByMeAccounts(sharedByMe);
 
-      // Shared with me
-      const { data: sharedWithMe, error: sharedWithMeError } = await supabase
-        .from("shared_access")
-        .select("*")
-        .eq("grantedUserId", currentUser.uid);
-        if (sharedWithMeError) throw sharedWithMeError;
-
-      if (sharedWithMe && sharedWithMe.length > 0) {
-        const ownerIds = sharedWithMe.map((s) => s.ownerUserId).filter(Boolean);
-        const { data: ownerUsers, error: ownerUsersError } = await supabase
-          .from("users")
-          .select("uid, username, displayName")
-          .in("uid", ownerIds);
-        if (ownerUsersError) throw ownerUsersError;
-
-        const ownerMap = new Map((ownerUsers || []).map((u) => [u.uid, u]));
-
-        const withMeData = sharedWithMe.map((item) => {
-          const owner = ownerMap.get(item.ownerUserId);
-          return {
-            id: item.id,
-            ...item,
-            ownerUsername: owner?.username || "Unknown",
-            ownerDisplayName: owner?.displayName || owner?.username || "Unknown",
-          };
-        });
-        setSharedAccounts(withMeData);
-      } else {
-        setSharedAccounts([]);
-      }
-
-      // Shared by me
-      const { data: sharedByMe, error: sharedByMeError } = await supabase
-        .from("shared_access")
-        .select("*")
-        .eq("ownerUserId", currentUser.uid);
-        if (sharedByMeError) throw sharedByMeError;
-
-      if (sharedByMe && sharedByMe.length > 0) {
-        const grantedIds = sharedByMe.map((s) => s.grantedUserId).filter(Boolean);
-        const { data: grantedUsers, error: grantedUsersError } = await supabase
-          .from("users")
-          .select("uid, username, displayName")
-          .in("uid", grantedIds);
-        if (grantedUsersError) throw grantedUsersError;
-
-        const grantedMap = new Map((grantedUsers || []).map((u) => [u.uid, u]));
-
-        const byMeData = sharedByMe.map((item) => {
-          const granted = grantedMap.get(item.grantedUserId);
-          return {
-            id: item.id,
-            ...item,
-            grantedUsername: granted?.username || "Unknown",
-            grantedDisplayName: granted?.displayName || granted?.username || "Unknown",
-          };
-        });
-        setSharedByMeAccounts(byMeData);
-      } else {
-        setSharedByMeAccounts([]);
+      // Clear stale impersonation if the owner revoked access.
+      try {
+        const stored = JSON.parse(localStorage.getItem("impersonatedUser") || "null");
+        if (stored?.ownerUserId && !sharedWithMe.some((a: any) => a.ownerUserId === stored.ownerUserId)) {
+          localStorage.removeItem("impersonatedUser");
+        }
+      } catch {
+        localStorage.removeItem("impersonatedUser");
       }
     } catch (err) {
       console.error("Error fetching shared access:", err);
@@ -182,35 +134,36 @@ export default function SocialScreen() {
     navigate(`/home`);
   };
 
-  const handleRevokeAccess = async (accountId: any, accountName: any) => {
-    const confirmRevoke = window.confirm(
-      t("shareAccess.revokeConfirm", {
-        name: accountName,
-        defaultValue: `Are you sure you want to revoke access for ${accountName}?`,
-      })
-    );
+  const handleRevokeAccess = (accountId: string, accountName: string) => {
+    setRevokeTarget({ id: accountId, name: accountName });
+  };
 
-    if (confirmRevoke) {
-      try {
-        await revokeAccess(currentUser?.uid, accountId);
-        await fetchSharedData();
-        setModalState({
-          isOpen: true,
-          type: "success",
-          message: t("shareAccess.revokeSuccess", {
-            defaultValue: "Access revoked successfully",
-          }),
-        });
-      } catch (error) {
-        console.error("Error revoking access:", error);
-        setModalState({
-          isOpen: true,
-          type: "error",
-          message: inventoryError(error, t("shareAccess.errors.revokeFailed", {
-            defaultValue: "Failed to revoke access",
-          })),
-        });
-      }
+  const confirmRevokeAccess = async () => {
+    if (!revokeTarget) return;
+    const { id: accountId } = revokeTarget;
+    setRevokingId(accountId);
+    try {
+      await revokeAccess(currentUser?.uid, accountId);
+      setRevokeTarget(null);
+      await fetchSharedData();
+      setModalState({
+        isOpen: true,
+        type: "success",
+        message: t("shareAccess.revokeSuccess", {
+          defaultValue: "Access revoked successfully",
+        }),
+      });
+    } catch (error) {
+      console.error("Error revoking access:", error);
+      setModalState({
+        isOpen: true,
+        type: "error",
+        message: inventoryError(error, t("shareAccess.errors.revokeFailed", {
+          defaultValue: "Failed to revoke access",
+        })),
+      });
+    } finally {
+      setRevokingId(null);
     }
   };
 
@@ -451,6 +404,7 @@ export default function SocialScreen() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={revokingId === account.id}
                     onClick={() =>
                       handleRevokeAccess(
                         account.id,
@@ -459,7 +413,11 @@ export default function SocialScreen() {
                     }
                     className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 rounded-md"
                   >
-                    <Trash2 className="w-3.5 h-3.5 mr-1" />
+                    {revokingId === account.id ? (
+                      <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5 mr-1" />
+                    )}
                     <span>{t("shareAccess.revoke", { defaultValue: "Revoke" })}</span>
                   </Button>
                 </div>
@@ -504,10 +462,16 @@ export default function SocialScreen() {
             </DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-3.5 pt-1">
+          <form
+            className="space-y-3.5 pt-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!isProcessing && username.trim()) void handleShare();
+            }}
+          >
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 block">
-                {t("shareAccess.user", { defaultValue: "Username to share with" })}
+                {t("shareAccess.userOrEmail", { defaultValue: "Username or email to share with" })}
               </label>
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
@@ -515,10 +479,11 @@ export default function SocialScreen() {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder={t("shareAccess.inputPlaceholder", {
-                    defaultValue: "Enter exact username (e.g. john_doe)",
+                  placeholder={t("shareAccess.inputPlaceholderEmail", {
+                    defaultValue: "Enter username or email (e.g. john@email.com)",
                   })}
                   className="h-8.5 pl-8 text-xs bg-slate-50 border-slate-200"
+                  autoFocus
                 />
               </div>
               <p className="text-[11px] text-slate-400">
@@ -530,6 +495,7 @@ export default function SocialScreen() {
 
             <div className="flex gap-2 pt-2 border-t border-slate-100">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => {
@@ -541,8 +507,8 @@ export default function SocialScreen() {
                 {t("shareAccess.cancel", { defaultValue: "Cancel" })}
               </Button>
               <Button
+                type="submit"
                 size="sm"
-                onClick={handleShare}
                 disabled={isProcessing || !username.trim()}
                 className="flex-1 h-8 text-xs bg-slate-900 hover:bg-slate-800 text-white font-semibold shadow-2xs"
               >
@@ -556,6 +522,52 @@ export default function SocialScreen() {
                 )}
               </Button>
             </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Revoke Access Confirmation Dialog */}
+      <Dialog open={!!revokeTarget} onOpenChange={(open) => { if (!open && !revokingId) setRevokeTarget(null); }}>
+        <DialogContent className="sm:max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-5">
+          <DialogHeader className="pb-2">
+            <DialogTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-red-600" />
+              <span>{t("shareAccess.revokeTitle", { defaultValue: "Revoke Shared Access" })}</span>
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {t("shareAccess.revokeConfirm", {
+              name: revokeTarget?.name || "",
+              defaultValue: `Are you sure you want to revoke access for ${revokeTarget?.name || ""}?`,
+            })}
+          </p>
+          <div className="flex gap-2 pt-3 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!!revokingId}
+              onClick={() => setRevokeTarget(null)}
+              className="flex-1 h-8 text-xs border-slate-200"
+            >
+              {t("shareAccess.cancel", { defaultValue: "Cancel" })}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!!revokingId}
+              onClick={() => void confirmRevokeAccess()}
+              className="flex-1 h-8 text-xs bg-red-600 hover:bg-red-700 text-white font-semibold"
+            >
+              {revokingId ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  <span>{t("shareAccess.processing", { defaultValue: "Processing..." })}</span>
+                </>
+              ) : (
+                <span>{t("shareAccess.revoke", { defaultValue: "Revoke" })}</span>
+              )}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

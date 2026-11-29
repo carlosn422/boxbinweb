@@ -459,7 +459,11 @@ async function resolvePlan(ctx: Context): Promise<PlanLimits> {
   }
   throw new CopilotError('COPILOT_SUBSCRIPTION', 403);
 }
+const assistantNameCache = new Map<string, { expires: number; pref: { name: string; isCustom: boolean } }>();
+const ASSISTANT_NAME_TTL_MS = 5 * 60 * 1000;
 export async function getAssistantName(ctx: Context): Promise<{ name: string; isCustom: boolean }> {
+  const cached = assistantNameCache.get(ctx.actor);
+  if (cached && cached.expires > Date.now()) return cached.pref;
   if (!ctx.db?.from) return { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
   try {
     const { data, error } = await ctx.db
@@ -468,14 +472,22 @@ export async function getAssistantName(ctx: Context): Promise<{ name: string; is
       .eq('actor', ctx.actor)
       .maybeSingle();
     if (error || !data?.assistant_name) {
-      return { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
+      const pref = { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
+      if (!error) {
+        if (assistantNameCache.size > 300) assistantNameCache.clear();
+        assistantNameCache.set(ctx.actor, { expires: Date.now() + ASSISTANT_NAME_TTL_MS, pref });
+      }
+      return pref;
     }
     const clean = String(data.assistant_name).trim();
     if (!clean) return { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
-    return {
+    const pref = {
       name: clean,
       isCustom: clean.toLowerCase() !== DEFAULT_ASSISTANT_NAME.toLowerCase(),
     };
+    if (assistantNameCache.size > 300) assistantNameCache.clear();
+    assistantNameCache.set(ctx.actor, { expires: Date.now() + ASSISTANT_NAME_TTL_MS, pref });
+    return pref;
   } catch {
     return { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
   }
@@ -486,7 +498,15 @@ export async function setAssistantName(ctx: Context, rawName: unknown): Promise<
     p_actor: ctx.actor,
     p_name: clean,
   });
-  return typeof saved === 'string' && saved.trim() ? saved.trim() : clean;
+  const finalName = typeof saved === 'string' && saved.trim() ? saved.trim() : clean;
+  assistantNameCache.set(ctx.actor, {
+    expires: Date.now() + ASSISTANT_NAME_TTL_MS,
+    pref: {
+      name: finalName,
+      isCustom: finalName.toLowerCase() !== DEFAULT_ASSISTANT_NAME.toLowerCase(),
+    },
+  });
+  return finalName;
 }
 export async function inventory(ctx: Context, binId: string | null, search = '', offset = 0, limit = 50, lang = 'en') {
   const result = await rpc(ctx.db, 'copilot_inventory', {

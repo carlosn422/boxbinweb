@@ -23,14 +23,17 @@ export function assistantNameInstruction(name = DEFAULT_ASSISTANT_NAME, isCustom
   return `\nAssistant identity: Your default name is "${safeName}". Always introduce yourself as "${safeName}" (not "BoxBin Copilot"). When greeting or introducing yourself for the first time (when the user hasn't chosen a custom name yet), warmly greet them as "${safeName}" and mention that they can tell you if they'd like to call you by another name. Whenever the user tells you what name they want to call you (whether in response to your greeting or at any point in the conversation), immediately call set_assistant_name with that name so it is saved permanently for them, and adopt that name from that moment on.`;
 }
 export function languageInstruction(language: CopilotLanguage) {
-  return `\nSelected response language: ${language === 'es' ? 'Spanish' : 'English'} (fallback only). Use the language of the user's latest message or spoken turn as the highest priority, even when the selected default is different. If the user speaks Spanish, respond in Spanish immediately; do not translate Spanish into English. If the user speaks English, respond in English. Apply the active language to replies, spoken audio, suggested questions, action labels and generated document titles. Preserve stored item, bin and location names exactly. The language of historical messages or tool results does not change this preference.`;
+  return `\nSelected response language: ${language === 'es' ? 'Spanish' : 'English'} (default: English). Always reply and speak in English by default. If the user writes or speaks in English, OR mixes English and Spanish in the same turn (Spanglish), ALWAYS respond in English — never switch to Spanish for mixed-language turns. Switch to Spanish ONLY when the user writes or speaks clearly and completely in Spanish; if they speak or write in English again, switch back to English immediately. Apply the active language to replies, spoken audio, suggested questions, action labels and generated document titles. Preserve stored item, bin and location names exactly. The language of historical messages or tool results does not change this preference.`;
 }
-export function detectLanguage(value: string, fallback: CopilotLanguage): CopilotLanguage {
+export function detectLanguage(value: string, fallback: CopilotLanguage = 'en'): CopilotLanguage {
   const normalized = value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const spanish = (normalized.match(/\b(?:el|la|los|las|un|una|unos|unas|que|cual|cuales|cuanto|cuantos|donde|como|crear|crea|caja|cajas|ubicacion|tengo|hay|necesito|por|para|con|hola|gracias|fue|mi|mis|ultimo|ultima|registrado|agregado|inventario)\b/g) || []).length + (/[¿¡]/.test(value) ? 2 : 0);
+  const spanish = (normalized.match(/\b(?:el|la|los|las|un|una|unos|unas|que|cual|cuales|cuanto|cuantos|donde|como|crear|crea|caja|cajas|ubicacion|tengo|hay|necesito|por|para|con|hola|gracias|fue|mi|mis|ultimo|ultima|registrado|agregado|inventario|dime|muestrame|busca|buscar|agrega|agregar|guarda|guardar|mueve|mover|edita|editar|cambia|cambiar|elimina|borrar|esta|estan|son|quiero|puedes|puedo)\b/g) || []).length + (/[¿¡ñáéíóú]/i.test(value) ? 2 : 0);
   // "item" is shared by both languages and should not choose English on its own.
-  const english = (normalized.match(/\b(?:the|a|an|how|many|where|what|which|create|bin|bins|location|have|need|please|with|for|hello|thanks|my|last|latest|recent|inventory)\b/g) || []).length;
-  return spanish > english ? 'es' : english > spanish ? 'en' : fallback;
+  const english = (normalized.match(/\b(?:the|a|an|how|many|where|what|which|create|bin|bins|location|have|need|please|with|for|hello|hi|thanks|my|last|latest|recent|inventory|show|find|add|move|edit|delete|where's|what's)\b/g) || []).length;
+  // Default is English. Mixed English + Spanish (Spanglish) always resolves to English; Spanish only when purely Spanish.
+  if (english > 0) return 'en';
+  if (spanish > 0) return 'es';
+  return fallback;
 }
 export const actionTypes = ['create_item', 'create_bin', 'move_item', 'assign_location', 'create_location', 'update_item', 'update_bin', 'update_location', 'focus_bin_chat', 'generate_inventory_pdf', 'generate_image'] as const;
 export const record = (v: unknown): Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {};
@@ -91,13 +94,28 @@ export function actionData(type: string, value: unknown) {
         value: amount(d.value, '0', false),
         tags: Array.isArray(d.tags) && d.tags.length <= 20 ? d.tags.map(t => text(t, 60, true)) : []
       };
-    case 'create_bin':
-      return {
+    case 'create_bin': {
+      const base: Record<string, any> = {
         name: text(d.name, 200, true),
         description: text(d.description, 2000),
         locationId: identifier(d.locationId),
         locationName: text(d.locationName)
       };
+      if (Array.isArray(d.items) && d.items.length > 0) {
+        if (d.items.length > 25) throw new CopilotError('COPILOT_INVALID');
+        base.items = d.items.map(rawItem => {
+          const it = record(rawItem);
+          return {
+            name: text(it.name, 200, true),
+            description: text(it.description, 2000),
+            cuantity: amount(it.cuantity, '1', true),
+            value: amount(it.value, '0', false),
+            tags: Array.isArray(it.tags) && it.tags.length <= 20 ? it.tags.map(t => text(t, 60, true)) : []
+          };
+        });
+      }
+      return base;
+    }
     case 'create_location':
       return {
         name: text(d.name, 200, true),
@@ -293,7 +311,7 @@ Photos: describe what is visible, express uncertainty in brand/model, ask for cl
 Actions are PROPOSALS requiring manual user confirmation, never executed directly by you. An informational question or denial does not authorize changes. Do not repeat executed/cancelled actions. Use real IDs obtained from tools, never fabricated. If destination/name/quantity is missing, ask. Requesting a PDF prepares generate_inventory_pdf (content is generated deterministically from the DB); requesting an image prepares generate_image. Never promise physical inspections or certificates.
 Types and fields for actionProposal.data:
 create_item: name, description, cuantity (positive numeric string), value (non-negative numeric string), tags, binId, binName.
-create_bin: name, description, locationId, locationName. create_location: name, address, description.
+create_bin: name, description, locationId, locationName, and optional items ([{name, description, cuantity, value, tags}], up to 25). Whenever the user asks to create a bin AND add items to it (such as items detected in a photo or listed in chat), ALWAYS include every item inside create_bin.data.items so a single confirmation creates the bin and adds all items atomically. create_location: name, address, description.
 update_item: itemId and ONLY requested fields among name, description, cuantity, value, tags. update_bin: binId and ONLY requested name, description. update_location: locationId and ONLY requested name, address, description. Do not fill unrequested fields, do not erase values by omission, do not invent quantities or prices. Use move_item to move an item and assign_location to change a bin's location. Before editing, search for the real record; if multiple share the same name, ask which one. The server attaches version and previous values for review. Creation and edits always produce a pending card, including during voice calls. If a request involves multiple actions, prepare one per turn and explain which remain.
 move_item: itemId, itemName, sourceBinId, destinationBinId, destinationBinName.
 assign_location: binId, binName, locationId, locationName. focus_bin_chat: binId, binName (used when the user asks to see, open, go to, or focus a bin on screen; on confirmation, the app will minimize the chat and open the bin's details screen).

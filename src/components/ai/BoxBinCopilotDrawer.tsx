@@ -5,7 +5,7 @@ import { copilotText as ct, copilotLanguage } from '@/lib/copilotI18n';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
-import { Box, Coins, Lock, MapPin, Package, Search, PencilLine, FileText, ArrowLeft, ChevronDown, ChevronRight, MessageSquare, ShieldCheck, Check, Phone, PhoneOff, Square, History, Loader2, Mic, MicOff, Paperclip, Plus, Send, Sparkles, Trash2, X, AudioLines, Captions } from 'lucide-react';
+import { Box, Coins, Lock, MapPin, Package, Search, PencilLine, FileText, ArrowLeft, ChevronDown, ChevronRight, MessageSquare, ShieldCheck, Check, Phone, PhoneOff, History, Loader2, Mic, MicOff, Paperclip, Plus, Send, Sparkles, Trash2, X, AudioLines } from 'lucide-react';
 import { BoxBinAiIcon } from './BoxBinAiIcon';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -85,7 +85,6 @@ export function BoxBinCopilotDrawer() {
     [listening, setListening] = useState(false);
   const [liveState, setLiveState] = useState<LiveState>('ended');
   const [voiceMode, setVoiceMode] = useState<'voice' | 'text'>('voice');
-  const [showCaptions, setShowCaptions] = useState(true);
   const [liveCaption, setLiveCaption] = useState<{ input: string; output: string; responseTimeMs?: number }>({ input: '', output: '' });
   const [micMuted, setMicMuted] = useState(false);
   const [voiceWarning, setVoiceWarning] = useState('');
@@ -532,7 +531,6 @@ export function BoxBinCopilotDrawer() {
     if (!userId || busyRef.current || voiceStream.current || webWakeWordService.isActive() || artifact || attached || limitReached) return;
     voiceService.stopListening();
     setVoiceMode('voice');
-    setShowCaptions(true);
     setLiveCaption({ input: '', output: '' });
     callStartedAtRef.current = null;
     pendingWakePromptRef.current = '';
@@ -965,64 +963,108 @@ export function BoxBinCopilotDrawer() {
         </div> : <>
           {callActive && voiceMode === 'voice' ? <section aria-label={ct('voiceMode')} className="copilot-voice">
             <div className="copilot-voice-stage">
-              <div className={`copilot-voice-orb ${liveState === 'responding' ? 'is-speaking' : ''}`} aria-hidden="true">
-                {micMuted ? <MicOff /> : liveState === 'standby' ? <Mic /> : <AudioLines />}
+              <div className="copilot-voice-top-status">
+                <span className={`copilot-voice-state-label ${micMuted ? 'is-muted' : ''}`}>
+                  {liveState === 'standby'
+                    ? micMuted
+                      ? ct('micMuted')
+                      : ct('standbyBadge')
+                    : liveState === 'responding'
+                    ? ct('speaking', { name: assistantName })
+                    : ct(liveState === 'connecting' ? 'connecting' : liveState === 'reconnecting' ? 'reconnecting' : micMuted ? 'micMuted' : 'listening')}
+                </span>
+                <span className="copilot-voice-timer-inline" aria-label={callDurationLabel}>
+                  {callDurationLabel}
+                </span>
               </div>
-              <h3 className="copilot-voice-title">
-                {liveState === 'standby'
-                  ? micMuted
-                    ? ct('micMuted')
-                    : ct('standbyTitle', { name: assistantName })
-                  : liveState === 'responding'
-                  ? ct('speaking', { name: assistantName })
-                  : ct(liveState === 'connecting' ? 'connecting' : liveState === 'reconnecting' ? 'reconnecting' : micMuted ? 'micMuted' : 'listening')}
-              </h3>
-              <div className="copilot-voice-timer" aria-label={callDurationLabel}>
-                <span className={`copilot-live-dot ${micMuted ? 'is-muted' : ''}`} />
-                <span>{liveState === 'standby' ? `${ct('standbyBadge')} · ${callDurationLabel}` : callDurationLabel}</span>
-              </div>
-              <p className="copilot-voice-hint">
-                {liveState === 'standby' ? ct('standbyHint', { name: assistantName }) : ct('voiceModeHint')}
+
+              <button
+                type="button"
+                className={`copilot-voice-orb ${liveState === 'responding' ? 'is-speaking' : ''} ${liveState === 'listening' && !micMuted ? 'is-listening' : ''}`}
+                onClick={() => {
+                  if (liveState === 'responding') {
+                    voiceStream.current?.stopAudio();
+                  } else if (liveState === 'standby') {
+                    activateFromStandby();
+                  }
+                }}
+                aria-label={liveState === 'responding' ? ct('stopAudio') : liveState === 'standby' ? ct('standbyTalkNow') : ct('voiceMode')}
+              >
+                {liveState === 'connecting' || liveState === 'reconnecting' ? (
+                  <Loader2 className="size-10 animate-spin text-[#D99A00]" />
+                ) : micMuted ? (
+                  <MicOff className="size-11 text-[#9CA3AF]" />
+                ) : (
+                  <span className="copilot-voice-bars" aria-hidden="true">
+                    {[18, 34, 52, 68, 44, 58, 28].map((h, i) => (
+                      <span
+                        key={i}
+                        className="copilot-voice-bar"
+                        style={{
+                          height: `${liveState === 'responding' ? h : liveState === 'standby' ? Math.round(h * 0.42) : Math.round(h * 0.65)}px`,
+                          animationDelay: `${i * 0.11}s`,
+                        }}
+                      />
+                    ))}
+                  </span>
+                )}
+              </button>
+
+              <p className="copilot-voice-tap-hint">
+                {liveState === 'responding'
+                  ? (language === 'es' ? 'Toca para interrumpir' : 'Tap to jump in')
+                  : liveState === 'standby'
+                  ? (language === 'es' ? 'Toca para hablar' : 'Tap to talk')
+                  : micMuted
+                  ? ct('micMuted')
+                  : (language === 'es' ? 'Te estoy escuchando...' : 'Listening to you...')}
               </p>
-              {liveState === 'standby' && (
-                <Button type="button" onClick={activateFromStandby} className="mt-1 min-h-10 rounded-full bg-brand-400 px-5 text-xs font-semibold text-slate-900 hover:bg-brand-300">
-                  <Phone className="mr-1.5 size-3.5" />
-                  <span>{ct('standbyTalkNow')}</span>
-                </Button>
+
+              {(liveCaption.output || liveCaption.input) && (
+                <p aria-live="polite" className="copilot-voice-transcript">
+                  {liveCaption.output || liveCaption.input}
+                </p>
               )}
-              {typeof liveCaption.responseTimeMs === 'number' && Number.isFinite(liveCaption.responseTimeMs) && liveCaption.responseTimeMs >= 0 && <span className="copilot-response-time" title={ct('voiceResponseTiming', { seconds: (liveCaption.responseTimeMs / 1000).toFixed(1) })}>{ct('voiceTimingLabel')} ≈ {(liveCaption.responseTimeMs / 1000).toFixed(1)} s</span>}
-              <Button type="button" variant="ghost" className="copilot-caption-toggle" aria-pressed={showCaptions} aria-label={ct(showCaptions ? 'hideCaptions' : 'showCaptions')} onClick={() => setShowCaptions(value => !value)}><Captions className="size-4" />{ct(showCaptions ? 'hideCaptions' : 'showCaptions')}</Button>
-              {showCaptions && (liveCaption.input || liveCaption.output) && <div aria-live="polite" className="copilot-live-captions"><p>{liveCaption.input ? ct('you') : assistantName}</p>{liveCaption.input && <p>{liveCaption.input}</p>}{liveCaption.output && <p>{liveCaption.output}</p>}</div>}
-            {voiceProposal && (
-              <div className="copilot-voice-proposal">
-                <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{ct('voiceActionReady')}</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">{titles()[voiceProposal.type] || ct('proposal')}</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">{ct('voiceActionHint')}</p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {voiceProposal.type === 'focus_bin_chat' ? (
-                    <Button
-                      type="button"
-                      className="min-h-10 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 shadow-md flex items-center gap-1.5"
-                      onClick={() => {
-                        if (voiceProposalMessage) void execute(voiceProposalMessage);
-                      }}
-                    >
-                      <Check className="size-4 shrink-0" />
-                      <span>{ct('confirmAction')}{voiceProposal.data.binName ? ` (${voiceProposal.data.binName})` : ''}</span>
-                    </Button>
-                  ) : (
-                    <Button type="button" variant="secondary" className="min-h-10 rounded-xl text-xs" onClick={reviewVoiceAction}>
-                      {ct('reviewAction')}
-                    </Button>
-                  )}
-                  {voiceProposal.type === 'focus_bin_chat' && (
-                    <Button type="button" variant="ghost" className="min-h-10 rounded-xl text-xs text-slate-600 hover:bg-amber-100" onClick={reviewVoiceAction}>
-                      {ct('reviewAction')}
-                    </Button>
-                  )}
+
+              {voiceProposal && (
+                <div className="copilot-voice-proposal">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{ct('voiceActionReady')}</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">{titles()[voiceProposal.type] || ct('proposal')}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">{ct('voiceActionHint')}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {voiceProposal.type === 'focus_bin_chat' ? (
+                      <Button
+                        type="button"
+                        className="min-h-10 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 shadow-md flex items-center gap-1.5"
+                        onClick={() => {
+                          if (voiceProposalMessage) void execute(voiceProposalMessage);
+                        }}
+                      >
+                        <Check className="size-4 shrink-0" />
+                        <span>{ct('confirmAction')}{voiceProposal.data.binName ? ` (${voiceProposal.data.binName})` : ''}</span>
+                      </Button>
+                    ) : (
+                      <Button type="button" variant="secondary" className="min-h-10 rounded-xl text-xs" onClick={reviewVoiceAction}>
+                        {ct('reviewAction')}
+                      </Button>
+                    )}
+                    {voiceProposal.type === 'focus_bin_chat' && (
+                      <Button type="button" variant="ghost" className="min-h-10 rounded-xl text-xs text-slate-600 hover:bg-amber-100" onClick={reviewVoiceAction}>
+                        {ct('reviewAction')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+
+              <button
+                type="button"
+                className="copilot-voice-chat-pill"
+                onClick={() => setVoiceMode('text')}
+              >
+                <MessageSquare className="size-3.5" />
+                <span>{ct('switchToText')}</span>
+              </button>
             </div>
           </section> : <div ref={messagesContainer} data-testid="copilot-messages" className="copilot-messages min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
             {binId && <p className="mb-3 flex items-center gap-2 text-xs text-brand-700"><ShieldCheck className="size-3.5 shrink-0" />{ct('binScope')}</p>}
@@ -1075,21 +1117,44 @@ export function BoxBinCopilotDrawer() {
               {!!msg.suggestedQuestions?.length && msg.id === messages[messages.length - 1]?.id && <div className="mt-3 flex flex-wrap gap-2">{msg.suggestedQuestions.map((q, i) => <button key={i} disabled={locked || limitReached} onClick={() => void send(q)} className="min-h-11 rounded-xl border border-slate-200 px-3 py-2 text-left text-xs text-brand-700 disabled:opacity-50">{q}</button>)}</div>}
             </article>)}</div><div ref={bottom} />
           </div>}
-          <footer className="copilot-footer">
-            {callActive && <div className="copilot-call-controls">
-              <div className="copilot-call-status">
-                <span role="status"><span className={`copilot-live-dot ${micMuted ? 'is-muted' : ''}`} /><span>{ct('voiceLive')}</span><span className="copilot-call-timer">{callDurationLabel}</span></span>
-                <div className="flex items-center gap-1">
-                  <Button size="icon" variant="ghost" className="copilot-mute-button" aria-label={ct(micMuted ? 'unmuteCall' : 'muteCall')} aria-pressed={micMuted} onClick={() => { const next = !micMuted; if (liveState === 'standby') webWakeWordService.setMuted(next); else voiceStream.current?.mute(next); setMicMuted(next); }}>{micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}</Button>
-                  {liveState === 'responding' && <Button size="icon" variant="ghost" className="copilot-mute-button" aria-label={ct('stopAudio')} onClick={() => voiceStream.current?.stopAudio()}><Square className="size-4" /></Button>}
+          <footer className={`copilot-footer ${callActive && voiceMode === 'voice' ? 'copilot-footer-voice' : ''}`}>
+            {callActive && voiceMode === 'voice' ? (
+              <div className="copilot-voice-dock">
+                <button
+                  type="button"
+                  className={`copilot-voice-dock-btn ${micMuted ? 'is-muted' : ''}`}
+                  aria-label={ct(micMuted ? 'unmuteCall' : 'muteCall')}
+                  aria-pressed={micMuted}
+                  onClick={() => {
+                    const next = !micMuted;
+                    if (liveState === 'standby') webWakeWordService.setMuted(next);
+                    else voiceStream.current?.mute(next);
+                    setMicMuted(next);
+                  }}
+                >
+                  {micMuted ? <MicOff className="size-6" /> : <Mic className="size-6" />}
+                </button>
+                <button
+                  type="button"
+                  className="copilot-voice-dock-btn is-hangup"
+                  aria-label={ct('endCall')}
+                  onClick={cancelVoice}
+                >
+                  <PhoneOff className="size-6" />
+                </button>
+              </div>
+            ) : callActive ? (
+              <div className="copilot-call-controls">
+                <div className="copilot-call-status">
+                  <span role="status"><span className={`copilot-live-dot ${micMuted ? 'is-muted' : ''}`} /><span>{ct('voiceLive')}</span><span className="copilot-call-timer">{callDurationLabel}</span></span>
+                  <div className="flex items-center gap-1">
+                    <Button size="icon" variant="ghost" className="copilot-mute-button" aria-label={ct(micMuted ? 'unmuteCall' : 'muteCall')} aria-pressed={micMuted} onClick={() => { const next = !micMuted; if (liveState === 'standby') webWakeWordService.setMuted(next); else voiceStream.current?.mute(next); setMicMuted(next); }}>{micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full px-3 text-xs" onClick={() => setVoiceMode('voice')}><AudioLines className="mr-1 size-3.5" />{ct('switchToVoice')}</Button>
+                    <Button size="icon" variant="ghost" aria-label={ct('endCall')} className="size-9 rounded-full bg-red-500 text-white hover:bg-red-600" onClick={cancelVoice}><PhoneOff className="size-4" /></Button>
+                  </div>
                 </div>
               </div>
-              <div className="copilot-call-actions">
-                <Button type="button" variant="ghost" aria-label={ct(voiceMode === 'voice' ? 'switchToText' : 'switchToVoice')} onClick={() => setVoiceMode(voiceMode === 'voice' ? 'text' : 'voice')}>{voiceMode === 'voice' ? <><MessageSquare className="size-4" />{ct('switchToText')}</> : <><AudioLines className="size-4" />{ct('switchToVoice')}</>}</Button>
-                <Button variant="ghost" aria-label={ct('endCall')} className="copilot-end-call" onClick={cancelVoice}><PhoneOff className="size-4" />{ct('end')}</Button>
-              </div>
-              <p className="copilot-call-hint">{ct(voiceMode === 'voice' ? 'voiceReviewHint' : 'textCallHint')}</p>
-            </div>}
+            ) : null}
             {voiceWarning && <p role="status" className="mb-2 text-xs leading-relaxed text-amber-800">{voiceWarning}</p>}
             {billingCta && (
               <div role="alert" className="mb-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">

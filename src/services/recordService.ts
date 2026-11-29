@@ -24,6 +24,15 @@ export async function grantAccess(username: string) {
   return data;
 }
 
+export async function listSharedAccess(): Promise<{ sharedWithMe: any[]; sharedByMe: any[] }> {
+  const { data, error } = await supabase.rpc('app_list_shared_access');
+  if (error) throw error;
+  return {
+    sharedWithMe: Array.isArray(data?.sharedWithMe) ? data.sharedWithMe : [],
+    sharedByMe: Array.isArray(data?.sharedByMe) ? data.sharedByMe : [],
+  };
+}
+
 export async function revokeAccess(owner: string | undefined, id: string) {
   if (!owner) throw new Error(String(i18n.t('inventory.sessionRequired')));
   const { error } = await supabase.from('shared_access').delete()
