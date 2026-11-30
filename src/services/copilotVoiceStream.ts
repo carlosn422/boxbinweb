@@ -4,7 +4,7 @@ import { CopilotAudioPlayer } from './copilotAudioPlayer';
 import { CopilotMicrophone } from './copilotMicrophone';
 import type { CopilotBillingInfo, CopilotResponse } from './boxbinCopilotService';
 
-export type LiveState = 'standby' | 'connecting' | 'listening' | 'responding' | 'reconnecting' | 'ended';
+export type LiveState = 'connecting' | 'listening' | 'responding' | 'reconnecting' | 'ended';
 export interface LiveTranscript { id: string; input: string; output: string }
 export interface LiveTurn { id: string; input: string; interrupted: boolean; answer: CopilotResponse }
 export interface LiveUsageUpdate { usage: CopilotBillingInfo; elapsedSeconds: number; maxCallSeconds: number }
@@ -26,6 +26,11 @@ export class CopilotVoiceStream {
   private ready = false;
   private micReady = false;
   private serverReady = false;
+  private ringDone = false;
+  private greeted = false;
+  private ringSource: AudioBufferSourceNode | null = null;
+  private ringAbort = new AbortController();
+  private ringTimer: ReturnType<typeof setTimeout> | undefined;
   private muted = false;
   private silenced = false;
   private inputTurnId = '';
@@ -42,7 +47,7 @@ export class CopilotVoiceStream {
     this.player = new CopilotAudioPlayer(playing => { if (!this.stopped && this.ready) callbacks.onState(playing ? 'responding' : 'listening'); });
   }
   private maybeMarkListening() {
-    if (this.stopped || this.ready || !this.micReady || !this.serverReady) return;
+    if (this.stopped || this.ready || !this.micReady || !this.serverReady || !this.ringDone) return;
     this.ready = true;
     this.microphone.ensureRunning();
     this.microphone.mute(this.muted);
@@ -50,6 +55,41 @@ export class CopilotVoiceStream {
       this.socket.send(JSON.stringify({ type: 'mute' }));
     }
     this.callbacks.onState('listening');
+    if (!this.greeted && this.socket?.readyState === WebSocket.OPEN) {
+      this.greeted = true;
+      this.socket.send(JSON.stringify({ type: 'greet' }));
+    }
+  }
+
+  private async playRing() {
+    const context = this.player.getContext();
+    const finish = () => {
+      if (this.stopped || this.ringDone) return;
+      this.ringDone = true;
+      clearTimeout(this.ringTimer);
+      if (this.ringSource) {
+        this.ringSource.onended = null;
+        try { this.ringSource.stop(); } catch { /* Already finished. */ }
+        this.ringSource.disconnect(); this.ringSource = null;
+      }
+      this.ringAbort.abort();
+      this.maybeMarkListening();
+    };
+    // A missing asset or unsupported codec must never leave a call connecting forever.
+    this.ringTimer = setTimeout(finish, 4000);
+    try {
+      if (!context) return finish();
+      const response = await fetch(`${import.meta.env.BASE_URL}audio/boxbin-ring.m4a`, { signal: this.ringAbort.signal });
+      if (!response.ok) throw new Error('ring');
+      const audio = await context.decodeAudioData(await response.arrayBuffer());
+      if (this.stopped || this.ringDone) return;
+      const source = this.ringSource = context.createBufferSource();
+      source.buffer = audio; source.connect(context.destination);
+      source.onended = finish; source.start();
+      clearTimeout(this.ringTimer);
+      // Match the mobile call tone: omit its trailing 600 ms of silence.
+      this.ringTimer = setTimeout(finish, Math.min(4000, Math.max(0, audio.duration * 1000 - 600)));
+    } catch { finish(); }
   }
 
   // Must be invoked directly in the click, before awaiting chat persistence.
@@ -66,8 +106,12 @@ export class CopilotVoiceStream {
       }, () => this.fail(ct('micDisconnected')), this.player.getContext());
       if (this.stopped) return;
       this.micReady = true;
+      void this.playRing();
       this.maybeMarkListening();
-    } catch (error) { this.stop(); throw error; }
+    } catch (error) {
+      if (!this.stopped) this.callbacks.onWarning(error instanceof Error ? error.message : ct('micPermission'));
+      this.stop(); throw error;
+    }
   }
 
   async connect(binId: string | null, resumeToken?: string | null) {
@@ -181,6 +225,12 @@ export class CopilotVoiceStream {
     if (this.stopped) return;
     this.stopped = true; this.ready = false; this.micReady = false; this.serverReady = false; this.generation++;
     clearTimeout(this.timer);
+    clearTimeout(this.ringTimer); this.ringAbort.abort();
+    if (this.ringSource) {
+      this.ringSource.onended = null;
+      try { this.ringSource.stop(); } catch { /* Already finished. */ }
+      this.ringSource.disconnect(); this.ringSource = null;
+    }
     this.microphone.stop(); this.player.stop();
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: 'stop' }));
     this.socket?.close(); this.socket = null;

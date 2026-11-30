@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/context/AuthContext";
+import { openPermissionSettings } from '@/services/appPermissions';
 import { logoutUser } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import { copilotText as ct } from "@/lib/copilotI18n";
@@ -10,7 +11,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import LogoFull from "@/assets/logo-full.png";
 import LogoIcon from "@/assets/logo-icon.png";
 import { LanguageSelector } from "./LanguageSelector";
-import { Home, QrCode, MapPin, Users, CreditCard, Sparkles, Download, LogOut, ChevronLeft, ChevronRight, MoreHorizontal, Bot, ShoppingBag, BookOpen } from "lucide-react";
+import { Mic, Home, QrCode, MapPin, Users, CreditCard, Sparkles, Download, LogOut, ChevronLeft, ChevronRight, MoreHorizontal, Bot, ShoppingBag, BookOpen } from "lucide-react";
 
 interface SidebarProps { className?: string; }
 
@@ -96,6 +97,8 @@ export function Sidebar({ className }: SidebarProps) {
       icon: BookOpen,
       badge: null,
     },
+    { title: t('permissions.title'), href: '#permissions', icon: Mic, badge: null,
+      onClick: () => { setIsMobileOpen(false); openPermissionSettings(); } },
   ];
 
   const goTo = (path: string) => { navigate(path); setIsMobileOpen(false); };

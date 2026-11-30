@@ -13,7 +13,7 @@ import i18n from 'i18next';
 import { createInventoryRecord, updateInventoryRecord, deleteInventoryRecord, inventoryError } from '@/services/inventoryService';
 import "./bin-detail.css";
 import { ResponsiveDisclosure } from "@/components/layout/ResponsiveDisclosure";
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -187,7 +187,6 @@ const BinDetailsScreen: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialQueryParam = (searchParams.get("q") || "").trim();
-  const appliedInitialQueryRef = useRef<string | null>(null);
   const { currentUser, loading: authLoading } = useAuth();
 
   const [userImpersonated, setUserImpersonated] = useState<any>(() =>
@@ -235,7 +234,8 @@ const BinDetailsScreen: React.FC = () => {
 
   // View & Filter states
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialQueryParam);
+  useEffect(() => { setSearchQuery(initialQueryParam); }, [id, initialQueryParam]);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [saleFilter, setSaleFilter] = useState<"all" | "for_sale" | "sold">("all");
   const [sortBy, setSortBy] = useState<"date" | "name" | "value-desc" | "qty-desc">("date");
@@ -373,15 +373,6 @@ const BinDetailsScreen: React.FC = () => {
 
       const loadedItems = (itemsData || []) as Item[];
       setItems(loadedItems);
-
-      const queryKey = `${id}::${initialQueryParam}`;
-      if (initialQueryParam && appliedInitialQueryRef.current !== queryKey) {
-        appliedInitialQueryRef.current = queryKey;
-        const hasMatchingItem = loadedItems.some((it) => matchesItemQuery(it, initialQueryParam));
-        if (hasMatchingItem) {
-          setSearchQuery(initialQueryParam);
-        }
-      }
     } catch (err) {
       console.error("Error fetching bin data:", err);
       toast.error(t("containers.loadErrorToast", { defaultValue: "Failed to load container data" }));

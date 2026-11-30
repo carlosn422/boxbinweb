@@ -1,4 +1,4 @@
-import { authenticate, COPILOT_TOKEN_COSTS, DEFAULT_COPILOT_ENTITLEMENTS, failure, getAssistantName, inventory, json, plan, rpc, type Context, type CopilotEntitlements } from '../_shared/copilot-server.ts';
+import { authenticate, COPILOT_TOKEN_COSTS, DEFAULT_COPILOT_ENTITLEMENTS, failure, inventory, json, plan, rpc, type Context, type CopilotEntitlements } from '../_shared/copilot-server.ts';
 import { CopilotError, DEFAULT_ASSISTANT_NAME, detectLanguage, prepareInput, record, text, type CopilotLanguage } from '../_shared/copilot-contract.ts';
 import { LiveTurnTools, liveSetup, openResumePayload, sealResume } from '../_shared/copilot-live.ts';
 
@@ -50,13 +50,27 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
   let provider: WebSocket | undefined;
   let started = false, ready = false, closed = false, rotating = false;
   let scope: string | null = null, initial: any, checkpoint: string | null = null;
-  let assistantName: string = DEFAULT_ASSISTANT_NAME;
-  let assistantIsCustom = false;
+  const assistantName = DEFAULT_ASSISTANT_NAME;
   let lastInput = Date.now(), lastPcm = Date.now(), audioCredit = 64000;
   let queue = Promise.resolve(), queuedBytes = 0, turns = 0;
   let callId: string = crypto.randomUUID();
   let elapsedSeconds = 0;
   let initialBlockCharged = false;
+  let greetOnReady = false, greeted = false;
+  // Like MoodPals: when call credit runs out, BoxBin wraps up, says goodbye, and the app shows the paywall.
+  // Also like MoodPals: after 5 s with nobody talking, BoxBin says a short goodbye and hangs up.
+  let byeNext = false;
+  let goodbyeCode = '', creditGoodbye = false, creditEnded = false, goodbyeAudioAt = 0, quietSince = Date.now(), audioStartedAt = 0;
+  const creditSecondsLeft = (u: any) => u ? Number(u.remaining || 0) + Math.floor(Number(u.tokenBalance || 0) / COPILOT_TOKEN_COSTS.voiceBlock30s) * VOICE_BILLING_BLOCK_SECONDS : Infinity;
+  const greet = () => {
+    if (greeted || !ready || !turn || turns || turn.input || turn.output || turn.audio) return;
+    greeted = true;
+    quietSince = Date.now();
+    // Greeting turns are not user queries: the client shows only the reply and the turn limit skips them.
+    turn.id = `greet-${turn.id}`;
+    lastInput = Date.now();
+    upstream({ clientContent: { turns: [{ role: 'user', parts: [{ text: localized('(Call-started note: the ringtone just ended. Greet me first.)', '(Nota de inicio de llamada: el tono acaba de terminar. Salúdame primero.)') }] }], turnComplete: true } });
+  };
   let latestUsage: any = null;
   let setupTimer: ReturnType<typeof setTimeout> | undefined;
   let billingTicker: ReturnType<typeof setInterval> | undefined;
@@ -72,11 +86,7 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       audio: 0,
       lastInputAt: null as number | null,
       responseTimeMs: undefined as number | undefined,
-      tools: new LiveTurnTools(ctx, scope, initial, (savedName) => {
-        assistantName = savedName;
-        assistantIsCustom = savedName.toLowerCase() !== DEFAULT_ASSISTANT_NAME.toLowerCase();
-        send({ type: 'assistant_name', assistantName: savedName });
-      }),
+      tools: new LiveTurnTools(ctx, scope, initial),
       abort: new AbortController()
     };
   }
@@ -94,7 +104,7 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
   function close() {
     if (closed) return;
     closed = true; ready = false;
-    clearTimeout(idle); clearTimeout(rotation); clearTimeout(deadline); clearTimeout(setupTimer); clearInterval(silence); clearInterval(billingTicker);
+    clearTimeout(idle); clearTimeout(rotation); clearTimeout(deadline); clearTimeout(setupTimer); clearInterval(silence); clearInterval(idleWatch); clearInterval(billingTicker);
     turn?.abort.abort(); for (const job of jobs.values()) job.abort();
     provider?.close(); socket.close(1000);
   }
@@ -116,10 +126,57 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
     latestUsage = usage || null;
     return usage;
   }
+  function endForCredit() {
+    if (closed || creditEnded) return;
+    creditEnded = true;
+    send(goodbyeCode
+      ? { type: 'ended', code: goodbyeCode, message: localized('We used all our call time.', 'Usamos todo nuestro tiempo de llamada.') }
+      : { type: 'ended', message: localized('Call ended.', 'Llamada finalizada.') });
+    close();
+  }
+  // Farewell turns are not user queries: the client shows only the reply, the turn limit skips them, and the call ends once they play.
+  function markBye() {
+    if (turn && !turn.input && !turn.output && !turn.audio && !pending.size) turn.id = `bye-${turn.id}`;
+    else byeNext = true;
+  }
+  function sayGoodbye(note: string) {
+    if (closed || creditGoodbye) return;
+    creditGoodbye = true;
+    clearInterval(billingTicker);
+    lastInput = Date.now();
+    markBye();
+    upstream({ realtimeInput: { text: note } });
+    setTimeout(endForCredit, 15000);
+  }
+  const idleWatch = setInterval(() => {
+    if (!ready || closed || creditGoodbye || !greeted || turn?.input || turn?.output || turn?.audio || pending.size) return;
+    if (Date.now() - quietSince > 5000) sayGoodbye(localized('(Note: nobody has said anything for a few seconds. In a few friendly words, say goodbye. Do not ask a question or call any tools.)', '(Nota: nadie ha dicho nada en unos segundos. En pocas palabras amables, despídete. No hagas preguntas ni uses herramientas.)'));
+  }, 500);
+  function sayCreditGoodbye() {
+    if (closed || creditGoodbye) return;
+    goodbyeCode = 'COPILOT_VOICE_CREDIT';
+    creditGoodbye = true;
+    clearInterval(billingTicker);
+    const at = Date.now();
+    const waitForQuiet = setInterval(() => {
+      if (closed) { clearInterval(waitForQuiet); return; }
+      if (turn?.input || turn?.output || turn?.audio || pending.size) { if (Date.now() - at < 8000) return; }
+      clearInterval(waitForQuiet);
+      lastInput = Date.now();
+      markBye();
+      upstream({ realtimeInput: { text: localized('(Note: the call time is used up now. In one or two short sentences, kindly tell me, say I can get more time on screen, and say goodbye. Do not call any tools.)', '(Nota: se acabó el tiempo de llamada. En una o dos frases cortas, dímelo con amabilidad, menciona que puedo conseguir más tiempo en pantalla y despídete. No uses herramientas.)') } });
+      setTimeout(endForCredit, 15000);
+    }, 400);
+  }
+  function watchCredit(usage: any) {
+    if (closed || creditGoodbye || creditSecondsLeft(usage) >= VOICE_BILLING_BLOCK_SECONDS) return;
+    upstream({ clientContent: { turns: [{ role: 'user', parts: [{ text: localized('(Note: call time is almost up. Start wrapping up.)', '(Nota: el tiempo de llamada casi se acaba. Empieza a cerrar.)') }] }], turnComplete: false } });
+    setTimeout(sayCreditGoodbye, (VOICE_BILLING_BLOCK_SECONDS - 6) * 1000);
+  }
   function startBillingTicker() {
     clearInterval(billingTicker);
     billingTicker = setInterval(() => {
-      if (!ready || closed) return;
+      if (!ready || closed || creditGoodbye) return;
       elapsedSeconds += VOICE_BILLING_BLOCK_SECONDS;
       if (elapsedSeconds >= entitlements.maxCallSeconds) {
         send({
@@ -137,8 +194,13 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       void chargeVoiceBlock(blockIndex).then(usage => {
         if (!closed && usage) {
           send({ type: 'usage', usage, elapsedSeconds, maxCallSeconds: entitlements.maxCallSeconds });
+          watchCredit(usage);
         }
-      }).catch(error => { void fail(error); });
+      }).catch(error => {
+        const code = (error as { code?: string })?.code;
+        if (code === 'COPILOT_INSUFFICIENT_TOKENS' || code === 'COPILOT_QUOTA') sayCreditGoodbye();
+        else void fail(error);
+      });
     }, VOICE_BILLING_BLOCK_SECONDS * 1000);
   }
   function complete(interrupted = false) {
@@ -147,23 +209,32 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
     previous.abort.abort();
     for (const job of jobs.values()) job.abort(); jobs.clear(); pending.clear(); cancelled.clear();
     if (previous.input || previous.output || previous.audio) {
-      turns++;
+      if (!/^(greet|bye)-/.test(previous.id)) turns++;
+      // Quiet starts once this reply has finished playing on the phone (24 kHz 16-bit PCM = 48 bytes per ms).
+      quietSince = Math.max(Date.now(), audioStartedAt + previous.audio / 48);
+      if (previous.id.startsWith('bye-') && previous.audio && !creditEnded) {
+        // End once the goodbye has played on the phone (24 kHz 16-bit PCM = 48 bytes per ms).
+        setTimeout(endForCredit, Math.max(800, goodbyeAudioAt + previous.audio / 48 + 800 - Date.now()));
+      }
       send({
         type: 'turn_complete', id: previous.id, input: previous.input, interrupted, answer: {
           reply: previous.output || (interrupted ? localized('Response interrupted.', 'Respuesta interrumpida.') : localized('Voice response transcript unavailable.', 'Respuesta de voz sin transcripción disponible.')),
           ...(previous.responseTimeMs === undefined ? {} : { responseTimeMs: previous.responseTimeMs, responseTimeKind: 'voice' }),
           suggestedActions: [], suggestedQuestions: [], actionProposal: interrupted ? null : previous.tools.proposal,
           sources: previous.tools.sources, searchSuggestions: previous.tools.searchSuggestions, isValuation: !!previous.tools.sources.length,
-          assistantName: previous.tools.updatedAssistantName || assistantName
+          assistantName
         }
       });
     }
     turn = newTurn();
+    if (byeNext) { byeNext = false; turn.id = `bye-${turn.id}`; }
     if (turns >= 20) { send({ type: 'ended', message: localized('This voice session ended. Start another call or open a new chat.', 'Terminó esta sesión de voz. Puedes iniciar otra llamada o abrir un chat nuevo.') }); close(); }
   }
   function rotate(force = false) {
     rotating = true;
     if (!ready || closed) return;
+    // A farewell is already ending this call; reconnecting would drop its hangup and paywall code.
+    if (creditGoodbye) { if (force) endForCredit(); return; }
     if (!force && (turn?.input || turn?.output || turn?.audio || pending.size)) return;
     if (force) { send({ type: 'interrupted' }); complete(true); checkpoint = null; }
     send({ type: 'reconnect', resumeToken: checkpoint });
@@ -192,6 +263,7 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       const data = record(JSON.parse(event.data));
       if (data.type === 'stop') { close(); return; }
       if (data.type === 'mute' && ready) { upstream({ realtimeInput: { audioStreamEnd: true } }); return; }
+      if (data.type === 'greet') { greet(); return; }
       if (data.type === 'text') {
         if (!ready || !turn) throw new CopilotError('COPILOT_UNAVAILABLE', 503);
         const message = text(data.text, 6000, true);
@@ -239,11 +311,8 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
           } catch (error) { void fail(error); }
         };
       };
-      const [inv, pref, resumed] = await Promise.all([
+      const [inv, resumed] = await Promise.all([
         inventory(ctx, scope, '', 0, 200, language),
-        typeof getAssistantName === 'function'
-          ? getAssistantName(ctx)
-          : Promise.resolve({ name: DEFAULT_ASSISTANT_NAME, isCustom: false }),
         data.resumeToken ? openResumePayload(data.resumeToken, ctx, scope, language) : Promise.resolve(undefined),
         // Authentication and plan are already validated. Once rate-limited, open
         // only the transport while loading context; send no setup, inventory or
@@ -251,8 +320,6 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         rpc(ctx.db, 'copilot_take_quota', { p_actor: ctx.actor, p_kind: 'live_connections', p_limit: 60 }).then(connectProvider)
       ]);
       initial = inv;
-      assistantName = pref.name;
-      assistantIsCustom = pref.isCustom;
       const handle = resumed?.handle;
       if (resumed?.callId) callId = resumed.callId;
       if (typeof resumed?.elapsedSeconds === 'number') elapsedSeconds = resumed.elapsedSeconds;
@@ -260,9 +327,11 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         throw new CopilotError('COPILOT_CALL_TIME_LIMIT', 429);
       }
       initialBlockCharged = Boolean(resumed);
+      greetOnReady = data.greet === 'ready' && !resumed;
+      if (resumed) greeted = true;
       if (closed) return;
       contextReadyAt = Date.now();
-      setup = liveSetup(initial, input.history, handle, language, assistantName, assistantIsCustom);
+      setup = liveSetup(initial, input.history, handle, language);
       turn = newTurn();
       // Preserve the existing setup budget after context validation, even when
       // the transport was opened earlier during a slow inventory read.
@@ -286,6 +355,7 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         if (closed) return;
       }
       ready = true;
+      quietSince = Date.now();
       const timing = {
         ...preflightTiming,
         readyMs: Date.now() - sessionStartedAt,
@@ -297,8 +367,10 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       };
       console.info('Copilot voice timing', timing);
       send({ type: 'ready', assistantName, debugTiming: timing });
+      watchCredit(latestUsage);
       if (latestUsage) send({ type: 'usage', usage: latestUsage, elapsedSeconds, maxCallSeconds: entitlements.maxCallSeconds });
       startBillingTicker();
+      if (greetOnReady) greet();
     }
     if (value.goAway) rotate();
     const content = value.serverContent;
@@ -330,6 +402,8 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         console.info('Copilot voice response timing', { turnId: turn.id, responseTimeMs: turn.responseTimeMs });
       }
       const raw = atob(part.inlineData.data);
+      if (turn.id.startsWith('bye-') && !goodbyeAudioAt) goodbyeAudioAt = Date.now();
+      if (!turn.audio) audioStartedAt = Date.now();
       turn.audio += raw.length;
       if (raw.length > 1000000 || turn.audio > 3000000 || socket.bufferedAmount > 1000000) throw new CopilotError('COPILOT_UNAVAILABLE', 503);
       if (socket.readyState === WebSocket.OPEN && !closed) socket.send(Uint8Array.from(raw, c => c.charCodeAt(0)));

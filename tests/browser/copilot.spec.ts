@@ -5,7 +5,8 @@ const bin={id:'a-box',name:'Herramientas',description:'Inventario de prueba',use
 const loc={id:'loc-1',name:'Bodega',description:'',address:'',userId,createdAt:bin.createdAt};
 const user={id:userId,email:'copilot-test@example.test',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{displayName:'Usuario de prueba'},created_at:bin.createdAt};
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==';
-async function setup(page:Page, language: 'en' | 'es' | null = 'es'){
+async function setup(page:Page, language: 'en' | 'es' | null = 'es', permissionSetupDone = true){
+  if (permissionSetupDone) await page.addInitScript(() => localStorage.setItem('boxbin.web.permissions.setup.v1', 'done'));
   if (language) await page.addInitScript(lang=>{if(!localStorage.getItem('lang'))localStorage.setItem('lang',lang);},language);
   const env=readFileSync('.env','utf8');const url=env.match(/^VITE_SUPABASE_URL=(.*)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g,'')||'https://xfqmknrtozlxoscotcqa.supabase.co';
   const ref=new URL(url).hostname.split('.')[0];
@@ -54,7 +55,7 @@ async function setup(page:Page, language: 'en' | 'es' | null = 'es'){
   await page.goto('/home');
   return {chats,writes,requests,imageCount:()=>images};
 }
-const open=async(page:Page)=>{await page.getByRole('button',{name:/^(Copiloto IA|Consultar al Copiloto IA de BoxBin|AI Copilot|Ask BoxBin AI Copilot)$/}).first().click();await expect(page.getByRole('dialog',{name:'Boxbin',exact:true})).toBeVisible();await expect(page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/})).toBeEnabled();};
+const open=async(page:Page)=>{await page.getByRole('button',{name:/^(Copiloto IA|Consultar al Copiloto IA de BoxBin|AI Copilot|Ask BoxBin AI Copilot)$/}).first().click();await expect(page.getByRole('dialog',{name:'BoxBin',exact:true})).toBeVisible();await expect(page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/})).toBeEnabled();};
 const send=async(page:Page,text:string)=>{await page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/}).fill(text);await page.getByRole('button',{name:/^(Enviar consulta|Send query)$/}).click();await expect(page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/})).toBeEnabled();};
 
 test('Global entry point, safe text, confirmed action and server history after reload',async({page})=>{
@@ -107,20 +108,21 @@ async function liveFixture(page:Page, language: 'en' | 'es' | null = 'es') {
 
 test('Live call captures continuous PCM, handles barge-in, persists multiple turns and confirms actions only after hangup',async({page})=>{
   const live=await liveFixture(page);
-  await page.getByRole('button',{name:'Iniciar llamada con Gemini',exact:true}).click();
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
   await expect(page.getByText('Te escucho',{exact:true})).toBeVisible();await expect.poll(live.packets).toBeGreaterThan(0);
   live.send({type:'transcript',id:'live-1',input:'Dónde está mi taladro',output:'Está en Herramientas.'});live.audio();
-  await expect(page.getByText('Gemini está hablando',{exact:true})).toBeVisible();
+  await expect(page.getByText('BoxBin está hablando',{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>(window as any).__audioStarts)).toBeGreaterThan(0);
   live.send({type:'interrupted'});live.send({type:'turn_complete',id:'live-1',input:'Dónde está mi taladro',interrupted:true,answer:{reply:'Está en Herramientas.',suggestedActions:[],suggestedQuestions:[],actionProposal:null}});
   await expect.poll(()=>page.evaluate(()=>(window as any).__audioStops)).toBeGreaterThan(0);
   live.send({type:'transcript',id:'live-2',input:'Mejor crea un taladro nuevo',output:'Revisa la propuesta.'});
   live.send({type:'turn_complete',id:'live-2',input:'Mejor crea un taladro nuevo',interrupted:false,answer:{reply:'Revisa la propuesta.',suggestedActions:[],suggestedQuestions:[],actionProposal:{type:'create_item',status:'pending',data:{name:'Taladro nuevo',binId:'a-box',binName:'Herramientas',cuantity:'1',value:'100',tags:[]}}}});
-  live.audio();await expect.poll(()=>page.evaluate(()=>(window as any).__audioStarts)).toBe(2);
+  live.audio();await expect.poll(()=>page.evaluate(()=>(window as any).__audioStarts)).toBe(3);
   live.send({type:'transcript',id:'live-3',input:'Gracias',output:'De nada.'});
-  await expect.poll(()=>page.evaluate(()=>(window as any).__audioStops)).toBe(2);
+  await expect.poll(()=>page.evaluate(()=>(window as any).__audioStops)).toBe(3);
+  await page.getByRole('button',{name:'Escribir',exact:true}).click();
   live.send({type:'turn_complete',id:'live-3',input:'Gracias',interrupted:false,answer:{reply:'De nada.',suggestedActions:[],suggestedQuestions:[]}});
-  await expect(page.getByRole('button',{name:'Confirmar acción'})).toBeDisabled();
+  expect(live.state.writes).toHaveLength(0);
   await expect.poll(()=>live.state.chats.some(c=>c.messages.some((m:any)=>m.id==='voice-bot-live-2'))).toBe(true);
   await page.getByRole('button',{name:'Silenciar micrófono de llamada'}).click();await expect.poll(()=>live.controls.some(c=>c.type==='mute')).toBe(true);
   await expect.poll(()=>page.evaluate(()=>(window as any).__micStreams.every((s:MediaStream)=>s.getTracks().every(t=>!t.enabled)))).toBe(true);
@@ -132,9 +134,9 @@ test('Live call captures continuous PCM, handles barge-in, persists multiple tur
   await page.getByRole('button',{name:'Confirmar acción'}).click();await expect(page.getByText('Cambio guardado correctamente.',{exact:true})).toBeVisible();expect(live.state.writes.length).toBe(1);
 });
 
-test('Live renewal retains transcript context; closing the drawer ends every microphone track',async({page})=>{
+test('Live renewal retains context; minimizing keeps capture and hangup releases every track',async({page})=>{
   await page.setViewportSize({width:390,height:844});const live=await liveFixture(page);
-  await page.getByRole('button',{name:'Iniciar llamada con Gemini',exact:true}).click();await expect(page.getByText('Te escucho',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();await expect(page.getByText('Te escucho',{exact:true})).toBeVisible();
   live.send({type:'transcript',id:'first',input:'Mis cajas',output:'Tienes una caja.'});
   live.send({type:'turn_complete',id:'first',input:'Mis cajas',interrupted:false,answer:{reply:'Tienes una caja.',suggestedQuestions:[],suggestedActions:[]}});
   live.send({type:'reconnect',resumeToken:'opaque-token'});
@@ -144,9 +146,13 @@ test('Live renewal retains transcript context; closing the drawer ends every mic
   live.send({type:'transcript',id:'unfinished',input:'Busca en',output:''});
   await expect(page.getByRole('button',{name:'Finalizar llamada'})).toBeInViewport();
   await page.screenshot({path:'/tmp/boxbin-gemini-live-mobile.png',fullPage:true});
-  await page.getByRole('button',{name:'Cerrar',exact:true}).click();await expect.poll(()=>live.controls.some(c=>c.type==='stop')).toBe(true);
+  await page.getByRole('button',{name:'Cerrar',exact:true}).click();
+  expect(live.controls.some(c=>c.type==='stop')).toBe(false);
+  await page.locator('.boxbin-copilot-launcher').click();
+  await page.getByRole('button',{name:'Finalizar llamada',exact:true}).click();
+  await expect.poll(()=>live.controls.some(c=>c.type==='stop')).toBe(true);
   await expect.poll(()=>page.evaluate(()=>(window as any).__micStreams.every((s:MediaStream)=>s.getTracks().every(t=>t.readyState==='ended')))).toBe(true);
-  await page.getByRole('button',{name:'Abrir BoxBin Copilot',exact:true}).click();await expect(page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/})).toBeEnabled();
+  await expect(page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/})).toBeEnabled();
   await expect(page.getByText('Busca en',{exact:true})).toBeVisible();
 });
 
@@ -154,8 +160,8 @@ test('Microphone permission denial leaves text chat usable and creates no Live p
   let connections=0;
   await page.addInitScript(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('Denied','NotAllowedError');};});
   await page.routeWebSocket(/\/functions\/v1\/boxbin-copilot-voice(?:\?|$)/,()=>{connections++;});
-  await setup(page);await open(page);await page.getByRole('button',{name:'Iniciar llamada con Gemini',exact:true}).click();
-  await expect(page.getByText('Permite el acceso al micrófono para hablar. El chat de texto sigue disponible.',{exact:true})).toBeVisible();expect(connections).toBe(0);
+  await setup(page);await open(page);await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect(page.getByText('Habilita el micrófono en los permisos de este sitio desde la barra de direcciones del navegador. Después vuelve a llamar.',{exact:true})).toBeVisible();expect(connections).toBe(0);
   await expect(page.getByRole('textbox',{name:/^(Consulta al copiloto|Ask Copilot)$/})).toBeEnabled();
   await send(page,'crea un taladro');await expect(page.getByText('Registrar ítem',{exact:true})).toBeVisible();
 });
@@ -170,28 +176,28 @@ test('English default, LanguageSelector switches chat and dictation to Spanish a
     };
   });
   const state=await setup(page,null);await open(page);
-  await expect(page.getByText("I'm BoxBin Copilot.",{exact:false})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Start a call with Gemini'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'What would you like to organize?'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Start call with BoxBin'})).toBeVisible();
   await page.getByRole('button',{name:'Dictate a query',exact:true}).click();
-  expect(await page.evaluate(()=>(window as any).__dictationLanguages)).toEqual(['en-US']);
+  await expect.poll(()=>page.evaluate(()=>(window as any).__dictationLanguages)).toEqual(['en-US']);
   await page.getByRole('button',{name:'Stop dictation'}).click();
   await send(page,'Where are my items?');expect(state.requests.at(-1).language).toBe('en');
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByRole('button',{name:/^Language/}).click();await page.getByRole('menuitem',{name:/Español/}).click();
   await page.getByRole('button',{name:'Abrir BoxBin Copilot'}).click();
-  await expect(page.getByText('Soy BoxBin Copilot.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Consulta al copiloto',exact:true})).toBeVisible();
   await expect(page.getByText('Where are my items?',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Dictar consulta',exact:true}).click();
-  expect(await page.evaluate(()=>(window as any).__dictationLanguages)).toEqual(['en-US','es-MX']);
+  await expect.poll(()=>page.evaluate(()=>(window as any).__dictationLanguages)).toEqual(['en-US','es-MX']);
   await page.getByRole('button',{name:'Detener dictado'}).click();
   await send(page,'Dónde están mis ítems');expect(state.requests.at(-1).language).toBe('es');
-  await page.reload();await open(page);await expect(page.getByRole('button',{name:'Iniciar llamada con Gemini'})).toBeVisible();
+  await page.reload();await open(page);await expect(page.getByRole('button',{name:'Iniciar llamada con BoxBin'})).toBeVisible();
   await page.screenshot({path:'/tmp/boxbin-copilot-spanish.png',fullPage:true});
 });
 
 test('English Live sends and retains locale on renewal; switching locale ends capture and next call uses Spanish',async({page})=>{
   const live=await liveFixture(page,null);
-  await page.getByRole('button',{name:'Start a call with Gemini'}).click();
+  await page.getByRole('button',{name:'Start call with BoxBin'}).click();
   await expect(page.getByText('Listening',{exact:true})).toBeVisible();
   expect(live.controls.find(c=>c.type==='start').language).toBe('en');
   live.send({type:'reconnect',resumeToken:'english-token'});
@@ -202,7 +208,7 @@ test('English Live sends and retains locale on renewal; switching locale ends ca
   await page.evaluate(async()=>{const mod=await import(/* @vite-ignore */ '/src/i18n.js');await mod.default.changeLanguage('es');});
   await expect(page.getByText('Idioma cambiado. Inicia una nueva llamada para hablar en español.',{exact:true})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>(window as any).__micStreams.every((s:MediaStream)=>s.getTracks().every(t=>t.readyState==='ended')))).toBe(true);
-  await page.getByRole('button',{name:'Iniciar llamada con Gemini'}).click();
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin'}).click();
   await expect(page.getByText('Te escucho',{exact:true})).toBeVisible();
   const latest=live.controls.filter(c=>c.type==='start').at(-1);expect(latest.language).toBe('es');expect(latest.resumeToken).toBeUndefined();
   await page.getByRole('button',{name:'Finalizar llamada'}).click();
@@ -215,7 +221,7 @@ test('Voice ending after an empty assistant transcript clears loading and persis
     Object.defineProperty(window, 'webkitSpeechRecognition', {value: undefined, configurable:true});
   });
   const live=await liveFixture(page);
-  await page.getByRole('button',{name:'Iniciar llamada con Gemini',exact:true}).click();
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
   await expect.poll(()=>live.controls.some(c=>c.type==='start')).toBe(true);
   live.send({type:'transcript',id:'closing-turn',input:'Ya cierra la llamada.',output:''});
   await expect(page.getByText('Ya cierra la llamada.',{exact:true})).toBeVisible();
@@ -224,4 +230,88 @@ test('Voice ending after an empty assistant transcript clears loading and persis
   await expect(page.getByText('Llamada finalizada.',{exact:true})).toBeVisible();
   await expect(page.getByRole('textbox',{name:'Consulta al copiloto'})).toBeEnabled();
   await expect.poll(()=>live.state.chats.some(c=>c.messages?.some((m:any)=>m.id==='voice-bot-closing-turn' && !m.isStreaming && m.text==='Llamada finalizada.'))).toBe(true);
+});
+
+test('Devin web: initial permissions release capture, persist setup and remain available from the menu', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    (window as any).__setupStreams = [];
+    navigator.mediaDevices.getUserMedia = async options => {
+      const stream = await original(options); (window as any).__setupStreams.push(stream); return stream;
+    };
+  });
+  await setup(page, 'es', false);
+  const dialog = page.getByRole('dialog', {name:'Permisos del navegador'});
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText('Configura el micrófono al entrar.', {exact:false})).toBeVisible();
+  await page.screenshot({path:'/private/tmp/boxbin-web-permissions-mobile.png',fullPage:true});
+  await page.getByRole('button',{name:'Configurar micrófono',exact:true}).click();
+  await expect(page.getByRole('status')).toContainText('Micrófono habilitado');
+  expect(await page.evaluate(() => (window as any).__setupStreams.every((s:MediaStream) => s.getTracks().every(t => t.readyState === 'ended')))).toBe(true);
+  await page.getByRole('button',{name:'Continuar',exact:true}).click();
+  await page.reload(); await expect(dialog).not.toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:'Permisos del navegador',exact:true}).click();
+  await expect(dialog).toBeVisible();
+});
+
+test('Devin web: denied or revoked microphone never prompts during a call and text stays available', async ({page}) => {
+  await page.addInitScript(() => {
+    (window as any).__permissionRequests = 0;
+    navigator.permissions.query = async () => ({state:'denied'} as PermissionStatus);
+    navigator.mediaDevices.getUserMedia = async () => { (window as any).__permissionRequests++; throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  let connections = 0;
+  await page.routeWebSocket(/\/functions\/v1\/boxbin-copilot-voice(?:\?|$)/, () => { connections++; });
+  await setup(page); await open(page);
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect(page.getByText(/Habilita el micrófono en los permisos/)).toBeVisible();
+  expect(connections).toBe(0);
+  expect(await page.evaluate(() => (window as any).__permissionRequests)).toBe(0);
+  await send(page, 'crea un taladro'); await expect(page.getByText('Registrar ítem',{exact:true})).toBeVisible();
+});
+
+test('Devin web: ringtone greets once, renewal keeps the call and credit farewell offers more time', async ({page}) => {
+  const live = await liveFixture(page);
+  await expect(page.getByText(/Hey BoxBin/)).toHaveCount(0);
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect.poll(() => live.controls.filter(c => c.type === 'greet').length).toBe(1);
+  expect(await page.evaluate(() => (window as any).__audioStarts)).toBeGreaterThan(0);
+  live.send({type:'turn_complete',id:'greet-1',input:'',interrupted:false,answer:{reply:'Hola, soy BoxBin. ¿Qué buscas?',suggestedActions:[],suggestedQuestions:[]}});
+  live.send({type:'reconnect',resumeToken:'test-resume'});
+  await expect.poll(() => live.controls.filter(c => c.type === 'start').length).toBe(2);
+  expect(live.controls.filter(c => c.type === 'greet').length).toBe(1);
+  live.send({type:'turn_complete',id:'bye-2',input:'',interrupted:false,answer:{reply:'Terminamos nuestro tiempo. ¡Hasta luego!',suggestedActions:[],suggestedQuestions:[]}});
+  live.send({type:'ended',code:'COPILOT_VOICE_CREDIT'});
+  await expect(page.getByText('Usamos todo nuestro tiempo de llamada',{exact:true})).toBeVisible();
+  await expect(page.getByText('Consulta por voz (sin transcripción disponible).',{exact:true})).toHaveCount(0);
+  await expect.poll(() => live.state.chats.some(c => c.messages.some((m:any) => m.id === 'voice-greet-bye-2'))).toBe(true);
+  const stored = live.state.chats.flatMap(c => c.messages);
+  expect(stored.filter((m:any) => m.sender === 'user')).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__micStreams.every((s:MediaStream) => s.getTracks().every(t => t.readyState === 'ended')))).toBe(true);
+  await page.screenshot({path:'/private/tmp/boxbin-web-call-credit.png',fullPage:true});
+});
+
+test('Devin web: opening a bin ends capture, filters the item and does not reopen from history', async ({page}) => {
+  const live = await liveFixture(page);
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect.poll(() => live.controls.some(c => c.type === 'greet')).toBe(true);
+  live.send({type:'turn_complete',id:'open-bin',input:'Sí, ábrela',interrupted:false,answer:{reply:'Abriendo Herramientas.',suggestedActions:[],suggestedQuestions:[],actionProposal:{type:'focus_bin_chat',status:'pending',data:{binId:'a-box',binName:'Herramientas',searchQuery:'taladro'}}}});
+  await expect(page).toHaveURL(/\/bin-details\/a-box\?q=taladro$/);
+  await expect(page.locator('.bin-detail-search input')).toHaveValue('taladro');
+  expect(live.state.writes).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__micStreams.every((s:MediaStream) => s.getTracks().every(t => t.readyState === 'ended')))).toBe(true);
+  await expect.poll(() => live.state.chats.some(c => c.messages.some((m:any) => m.id === 'voice-bot-open-bin' && m.actionProposal?.status === 'executed'))).toBe(true);
+  await page.goto('/home'); await open(page); await expect(page).toHaveURL(/\/home$/);
+});
+
+test('Devin web: hangup during ringtone cancels the greeting and all capture', async ({page}) => {
+  const live = await liveFixture(page);
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect.poll(() => live.controls.some(c => c.type === 'start')).toBe(true);
+  await page.getByRole('button',{name:'Finalizar llamada',exact:true}).click();
+  await page.waitForTimeout(4200);
+  expect(live.controls.filter(c => c.type === 'greet')).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__micStreams.every((s:MediaStream) => s.getTracks().every(t => t.readyState === 'ended')))).toBe(true);
 });

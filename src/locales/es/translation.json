@@ -808,7 +808,7 @@
     "confirmAction": "Confirmar acción",
     "discarded": "Propuesta descartada.",
     "discard": "Descartar",
-    "startCall": "Iniciar llamada con Gemini",
+    "startCall": "Iniciar llamada con BoxBin",
     "talkGemini": "Hablar con BoxBin Copilot",
     "connecting": "Conectando…",
     "reconnecting": "Reconectando…",
@@ -837,7 +837,7 @@
     "historyError": "No se pudo cargar el historial. Intenta nuevamente o contacta al administrador.",
     "inventoryQuery": "Consulta de Inventario",
     "historyImportError": "Tus chats locales siguen disponibles, pero no se pudieron migrar al historial de Supabase.",
-    "welcome": "Soy **{{name}}**. Puedo buscar tus ítems, cajas y ubicaciones, calcular valores registrados, consultar precios web con fuentes y preparar acciones para que las revises antes de guardar. Si prefieres llamarme con otro nombre, ¡solo dímelo!",
+    "welcome": "Soy **{{name}}**. Puedo buscar tus ítems, cajas y ubicaciones, calcular valores registrados, consultar precios web con fuentes y preparar acciones para que las revises antes de guardar.",
     "questionTools": "¿Dónde guardé mis herramientas?",
     "questionValue": "¿Cuál es el valor registrado de mi inventario?",
     "questionGarage": "¿Qué cajas tengo en la cochera?",
@@ -862,7 +862,7 @@
     "micBrowser": "Usa un navegador compatible con micrófono en HTTPS para iniciar la llamada.",
     "callCancelled": "Llamada cancelada.",
     "micStartError": "No se pudo activar el micrófono.",
-    "micPermission": "Permite el acceso al micrófono para hablar. El chat de texto sigue disponible.",
+    "micPermission": "Habilita el micrófono en los permisos de este sitio desde la barra de direcciones del navegador. Después vuelve a llamar.",
     "unsupportedAudio": "Este navegador no admite reproducción de voz.",
     "enableAudio": "Activa el audio en tu navegador para escuchar la respuesta.",
     "audioPaused": "El navegador pausó el audio. La respuesta continúa en texto.",
@@ -1055,7 +1055,13 @@
     "buyTokensAction": "Comprar Tokens IA",
     "upgradePlanAction": "Mejorar Plan",
     "aspectWidescreen": "Panorámico",
-    "noLocation": "Sin ubicación"
+    "noLocation": "Sin ubicación",
+    "callStartLabel": "Toca para llamar a {{name}}",
+    "outOfCallTimeTitle": "Usamos todo nuestro tiempo de llamada",
+    "callTimeComesBack": "{{seconds}} segundos gratis vuelven el {{date}}",
+    "textBoxBinInstead": "Escribirle a BoxBin",
+    "maybeLater": "Quizás después",
+    "micPermissionSettings": "Habilita el micrófono en los permisos de este sitio desde la barra de direcciones del navegador. Después vuelve a llamar."
   },
   "inventory": {
     "sessionRequired": "Inicia sesión antes de modificar el inventario.",
@@ -1243,5 +1249,23 @@
     "toolExportDesc": "Exporta un registro en PDF con fotos para seguros o mudanzas, con un solo clic.",
     "ctaDashboard": "Ir a mi panel",
     "ctaSignIn": "Inicia sesión para comenzar"
+  },
+  "permissions": {
+    "title": "Permisos del navegador",
+    "intro": "Configura el micrófono al entrar. Puedes continuar usando la web sin concederlo.",
+    "microphone": "Micrófono",
+    "audioUse": "Para llamadas con BoxBin y dictado. Durante una llamada, el audio se envía a nuestros servidores y a Google Gemini; las transcripciones pueden guardarse en el historial. El dictado lo procesa el servicio de voz de tu navegador. Conceder permiso no inicia una llamada.",
+    "files": "Las fotos y los archivos se eligen con el selector del sistema. No solicitamos acceso general a tu galería, cámara ni notificaciones.",
+    "browser": "Los permisos se guardan en este navegador. Si los bloqueas o el navegador los caduca, habilítalos desde los permisos del sitio en la barra de direcciones.",
+    "privacy": "Privacidad",
+    "terms": "Términos y condiciones",
+    "configure": "Configurar micrófono",
+    "configuring": "Configurando…",
+    "skip": "Continuar sin conceder",
+    "continue": "Continuar",
+    "granted": "Micrófono habilitado. Ya puedes llamar a BoxBin.",
+    "settings": "Abre los permisos de este sitio en la barra de direcciones y permite el micrófono. Si tu navegador no permite comprobar el permiso, usa uno compatible para las llamadas.",
+    "check": "Comprobar permiso",
+    "close": "Cerrar configuración"
   }
 }

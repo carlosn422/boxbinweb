@@ -143,11 +143,11 @@ test('Chat handler ignores client inventory and uses authorized server searches'
   const response=await handler(new Request('https://test.local',{method:'POST',body:JSON.stringify({query:'¿Dónde está Taladro 151?',context:{inventoryMetrics:{totalItems:999999},itemsSample:[{name:'UNTRUSTED_ITEM'}]},chatHistory:[{sender:'user',text:'Quiero localizar herramientas'}]})}));
   assert.equal(response.status,200);assert.equal(firstContext.inventory.inventoryMetrics.totalItems,151);assert.ok(!JSON.stringify(firstContext).includes('UNTRUSTED_ITEM'));assert.equal(calls[1].search,'Taladro 151');assert.equal(firstContext.history.length,1);
 });
-test('Voice dictation preserves previous final segments and current interim speech',()=>{
+test('Voice dictation preserves previous final segments and current interim speech',async()=>{
   let instance;
   class Recognition{constructor(){instance=this;}start(){this.onstart?.();}stop(){this.onend?.();}}
-  const {voiceService}=loadTS('src/services/voiceService.ts',{}, {window:{SpeechRecognition:Recognition}});
-  let transcript='';voiceService.startListening(t=>transcript=t);
+  const {voiceService}=loadTS('src/services/voiceService.ts',{'./appPermissions':{requireMicrophonePermission:async()=>{}}}, {window:{SpeechRecognition:Recognition}});
+  let transcript='';await voiceService.startListening(t=>transcript=t);
   instance.onresult({resultIndex:1,results:[{0:{transcript:'Busca el taladro '},isFinal:true},{0:{transcript:'de la bodega'},isFinal:false}]});
   assert.equal(transcript,'Busca el taladro de la bodega');voiceService.stopListening();
 });
@@ -242,46 +242,26 @@ test('Live setup uses native audio and read-only tools; resume tokens bind ident
   const {liveSetup,sealResume,openResume}=loadTS('supabase/functions/_shared/copilot-live.ts',{'https://esm.sh/@supabase/supabase-js@2.109.0':{createClient(){}}},globals);
   const setup=liveSetup({binsSummary:[],locationsSummary:[],itemsSample:[],inventoryMetrics:{}},[]);
   assert.equal(setup.generationConfig.responseModalities[0],'AUDIO');assert.equal(setup.realtimeInputConfig.activityHandling,'START_OF_ACTIVITY_INTERRUPTS');
-  assert.deepEqual(Array.from(setup.tools[0].functionDeclarations,x=>x.name),['search_inventory','search_prices','set_assistant_name','propose_action','end_call']);
+  assert.deepEqual(Array.from(setup.tools[0].functionDeclarations,x=>x.name),['search_inventory','search_prices','propose_action','end_call']);
   assert.ok(!JSON.stringify(setup).includes('server-key'));assert.ok(!setup.systemInstruction.parts[0].text.includes('Respuesta final: JSON'));
   const ctx={actor:A,owner:A};const token=await sealResume('private-google-handle',ctx,'a-box');assert.ok(!token.includes('private-google-handle'));assert.equal(await openResume(token,ctx,'a-box'),'private-google-handle');
   await assert.rejects(()=>openResume(token,{actor:B,owner:B},'a-box'));await assert.rejects(()=>openResume(token,ctx,'b-box'));await assert.rejects(()=>openResume(token.slice(0,-5)+'xxxxx',ctx,'a-box'));
 });
 
-test('PostgreSQL & chat: assistant name defaults to Boxbin and saves custom name per user',async()=>{
-  const db=await fixture();
+test('PostgreSQL and chat keep BoxBin fixed even when a custom name is requested', async () => {
+  const db = await fixture();
   try {
-    assert.equal((await db.query('select copilot_get_assistant_name($1) name',[A])).rows[0].name,'Boxbin');
-    assert.equal((await db.query('select copilot_get_assistant_name($1) name',[B])).rows[0].name,'Boxbin');
-    assert.equal((await db.query('select copilot_set_assistant_name($1,$2) name',[A,'  Jarvis  '])).rows[0].name,'Jarvis');
-    assert.equal((await db.query('select copilot_get_assistant_name($1) name',[A])).rows[0].name,'Jarvis');
-    assert.equal((await db.query('select copilot_get_assistant_name($1) name',[B])).rows[0].name,'Boxbin');
-    await assert.rejects(()=>db.query('select copilot_set_assistant_name($1,$2)',[A,'   ']),/COPILOT_INVALID/);
-    await assert.rejects(()=>db.query('select copilot_set_assistant_name($1,$2)',[A,'x'.repeat(41)]),/COPILOT_INVALID/);
-  } finally {await db.close();}
-
-  let savedName = 'Boxbin';
-  let generation = 0;
-  const inv={activeBin:null,inventoryMetrics:{totalItems:0,totalEstimatedValue:0},binsSummary:[],locationsSummary:[],itemsSample:[],matches:{items:0},hasMore:false};
-  const server={
-    cors:{},json:(data,status=200)=>new Response(JSON.stringify(data),{status}),failure:e=>new Response(JSON.stringify({error:e.message}),{status:503}),
-    authenticate:async()=>({actor:A,owner:A,db:{}}),readBody:async req=>req.json(),plan:async()=>({items:100}),rpc:async()=>null,
-    getAssistantName:async()=>({name:savedName,isCustom:savedName!=='Boxbin'}),
-    setAssistantName:async(_ctx,name)=>{savedName=String(name).trim();return savedName;},
-    inventory:async()=>inv,
-    gemini:async()=>{
-      generation++;
-      if(generation===1)return {content:{role:'model',parts:[{functionCall:{name:'set_assistant_name',args:{name:'Luna'}}}]}};
-      if(generation===2)return {content:{role:'model',parts:[{text:'READY'}]}};
-      return {content:{parts:[{text:JSON.stringify({reply:'¡Perfecto! A partir de ahora me llamaré Luna.',suggestedActions:[],suggestedQuestions:[],actionProposal:null})}]}};
-    },candidateText:c=>c.content.parts.map(p=>p.text||'').join(''),
-  };
-  const {handler}=loadTS('supabase/functions/boxbin-copilot/index.ts',{'./copilot-server.ts':server});
-  const response=await handler(new Request('https://test.local',{method:'POST',body:JSON.stringify({query:'Quiero llamarte Luna',language:'es'})}));
-  assert.equal(response.status,200);
-  const json=await response.json();
-  assert.equal(json.assistantName,'Luna');
-  assert.equal(savedName,'Luna');
+    for (const actor of [A, B]) {
+      assert.equal((await db.query('select copilot_get_assistant_name($1) name', [actor])).rows[0].name, 'BoxBin');
+    }
+    for (const name of ['Jarvis', '  ', 'x'.repeat(41)]) {
+      assert.equal((await db.query('select copilot_set_assistant_name($1,$2) name', [A, name])).rows[0].name, 'BoxBin');
+    }
+    await assert.rejects(() => db.query("insert into copilot_preferences(actor, assistant_name) values($1, 'Luna')", [A]), /check constraint/);
+  } finally { await db.close(); }
+  const { tools } = loadTS('supabase/functions/_shared/copilot-chat.ts', {'./copilot-server.ts': {}});
+  assert.ok(!tools[0].functionDeclarations.some(tool => tool.name === 'set_assistant_name'));
+  assert.match(contract.assistantNameInstruction(), /name is "BoxBin" and it can never be changed/);
 });
 
 test('Live tools scope searches and validate proposals; cancelled tools cannot produce actions',async()=>{
@@ -440,12 +420,12 @@ test('Locale resources, welcome messages, errors and document labels follow the 
   } finally {await i18n.changeLanguage('en');}
 });
 
-test('Dictation can start in English and Spanish without recreating the service',()=>{
+test('Dictation can start in English and Spanish without recreating the service',async()=>{
   let recognition;
   class Recognition{constructor(){recognition=this;}start(){this.onstart?.();}stop(){this.onend?.();}}
-  const {voiceService}=loadTS('src/services/voiceService.ts',{}, {window:{SpeechRecognition:Recognition}});
-  voiceService.startListening(()=>{});assert.equal(recognition.lang,'en-US');voiceService.stopListening();
-  voiceService.toggleListening(()=>{},undefined,'es');assert.equal(recognition.lang,'es-MX');voiceService.stopListening();
+  const {voiceService}=loadTS('src/services/voiceService.ts',{'./appPermissions':{requireMicrophonePermission:async()=>{}}}, {window:{SpeechRecognition:Recognition}});
+  await voiceService.startListening(()=>{});assert.equal(recognition.lang,'en-US');voiceService.stopListening();
+  await voiceService.toggleListening(()=>{},undefined,'es');assert.equal(recognition.lang,'es-MX');voiceService.stopListening();
 });
 
 test('Gemini Live receives the selected language and cannot resume another language session',async()=>{
@@ -646,6 +626,15 @@ test('PostgreSQL: cycle quotas, AI token fallback, renewal-only chat deletion, a
     await assert.rejects(() => db.query('insert into copilot_chats(id,"userId",title) values($1,$2,$3)', ['f3', A, 'Chat 3']), /COPILOT_CHAT_LIMIT/);
     await assert.rejects(() => db.query('delete from copilot_chats where id=$1', ['f1']), /COPILOT_DELETE_LOCKED/);
     // With 0 tokens, exceeding maxMessagesPerChat (10 + 1 welcome = 11) is rejected
+    const conversation = [
+      {id:'welcome-start',sender:'copilot',text:'Welcome'},
+      {id:'voice-greet-greet-1',sender:'copilot',text:'Hello'},
+      {id:'voice-greet-bye-2',sender:'copilot',text:'Goodbye'},
+      ...Array.from({length:10}, (_,i) => ({id:'normal-'+i,sender:i % 2 ? 'copilot' : 'user',text:'hello'}))
+    ];
+    await db.query('update copilot_chats set messages=$1::jsonb where id=$2', [JSON.stringify(conversation), 'f2']);
+    assert.equal((await db.query('select "messageCount" from copilot_chats where id=$1', ['f2'])).rows[0].messageCount, 10);
+    await assert.rejects(() => db.query('update copilot_chats set messages=$1::jsonb where id=$2', [JSON.stringify([...conversation, {id:'voice-greet-forged',sender:'user',text:'hi'}]), 'f2']), /COPILOT_MESSAGE_LIMIT/);
     const twelveMsgs = Array.from({length: 12}, (_, i) => ({id: 'm'+i, sender: 'user', text: 'hi'}));
     await assert.rejects(() => db.query('update copilot_chats set messages=$1::jsonb where id=$2', [JSON.stringify(twelveMsgs), 'f2']), /COPILOT_MESSAGE_LIMIT/);
     await db.exec('reset role');
@@ -766,14 +755,7 @@ test('Chat skips Phase 1 when inventory is complete and streams SSE deltas when 
   assert.match(text, /event: done\ndata: \{.*"reply":"Tienes 2 ítems\."/);
 });
 
-test('Performance optimizations: order-independent search, rename regex precision, and persistent DB plan cache', async () => {
-  // 1. Rename regex avoids false positives on inventory questions mentioning "nombre"
-  assert.equal(contract.requestsAssistantRename('¿Cuál es el nombre de esta caja?'), false);
-  assert.equal(contract.requestsAssistantRename('Cambia el nombre del taladro'), false);
-  assert.equal(contract.requestsAssistantRename('Quiero llamarte Luna'), true);
-  assert.equal(contract.requestsAssistantRename('¿Cuál es tu nombre?'), true);
-  assert.equal(contract.requestsAssistantRename('Cambia tu nombre a Jarvis'), true);
-
+test('Performance optimizations: order-independent search and persistent DB plan cache', async () => {
   // 2. Multi-word order-independent SQL search in copilot_inventory
   const db = await fixture();
   try {
@@ -808,8 +790,8 @@ test('Performance optimizations: order-independent search, rename regex precisio
   assert.equal(limits.items, 1000);
 });
 
-test('Chat never consumes allowance if scope or preferences fail validation', async () => {
-  for (const failing of ['inventory', 'preference']) {
+test('Chat never consumes allowance if scope validation fails', async () => {
+  for (const failing of ['inventory']) {
     let charges = 0;
     const server = {
       cors: {}, authenticate: async () => ({ actor: A, owner: A, db: {} }),

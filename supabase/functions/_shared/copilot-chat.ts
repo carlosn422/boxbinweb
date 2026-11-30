@@ -1,6 +1,6 @@
 import { directFacts, latestBinSnapshotReply, inventoryListReply, inventoryValueReply, latestItemReply, latestSnapshotReply } from './copilot-facts.ts';
-import { actionTypes, actionData, assistantNameInstruction, DEFAULT_ASSISTANT_NAME, languageInstruction, requestsAssistantRename, responseLanguage, type CopilotLanguage, CopilotError, identifier, prepareInput, inventoryForModel, publicProduct, requestsWebPrices, sourcesFromGrounding, SYSTEM, text, validateAnswer, type Source } from './copilot-contract.ts';
-import { authenticate, candidateText, COPILOT_TOKEN_COSTS, cors, DEFAULT_COPILOT_ENTITLEMENTS, failure, fastThinkingConfig, gemini, getAssistantName, inventory, json, plan, readBody, rpc, setAssistantName, type Context } from './copilot-server.ts';
+import { actionTypes, actionData, assistantNameInstruction, DEFAULT_ASSISTANT_NAME, languageInstruction, responseLanguage, type CopilotLanguage, CopilotError, identifier, prepareInput, inventoryForModel, publicProduct, requestsWebPrices, sourcesFromGrounding, SYSTEM, text, validateAnswer, type Source } from './copilot-contract.ts';
+import { authenticate, candidateText, COPILOT_TOKEN_COSTS, cors, DEFAULT_COPILOT_ENTITLEMENTS, failure, fastThinkingConfig, gemini, inventory, json, plan, readBody, rpc, type Context } from './copilot-server.ts';
 import { streamReply } from './copilot-stream.ts';
 export interface ChatStream {
   context: Context;
@@ -40,22 +40,9 @@ export const tools = [{
       },
       required: ['product']
     }
-  }, {
-    name: 'set_assistant_name',
-    description: 'Save a custom name that this user wants to call you (the AI assistant). Call this immediately whenever the user tells you what name they want to give you or asks to rename you. Saves permanently for this user.',
-    parameters: {
-      type: 'OBJECT',
-      properties: {
-        name: {
-          type: 'STRING',
-          description: 'The new name the user wants to call you (1 to 40 characters).'
-        }
-      },
-      required: ['name']
-    }
   }]
 }];
-const stringFields = ['name', 'description', 'binId', 'binName', 'locationId', 'locationName', 'itemId', 'itemName', 'sourceBinId', 'destinationBinId', 'destinationBinName', 'cuantity', 'value', 'address', 'title', 'prompt', 'aspectRatio'];
+const stringFields = ['name', 'description', 'binId', 'binName', 'locationId', 'locationName', 'itemId', 'itemName', 'sourceBinId', 'destinationBinId', 'destinationBinName', 'cuantity', 'value', 'address', 'title', 'prompt', 'aspectRatio', 'searchQuery'];
 export const responseSchema = {
   propertyOrdering: ['reply', 'suggestedQuestions', 'suggestedActions', 'actionProposal'],
   type: 'OBJECT',
@@ -320,9 +307,7 @@ export async function handler(req: Request, stream?: ChatStream): Promise<Respon
     if (stream && op !== 'chat') throw new CopilotError('COPILOT_INVALID');
     if (op === 'context') {
       const inv = await inventory(ctx, identifier(body.binId) || null, text(body.search, 200), body.offset ?? 0, 100, responseLanguage(body.language));
-      const assistantPref = typeof getAssistantName === 'function'
-        ? await getAssistantName(ctx)
-        : { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
+      const assistantPref = { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
       if (!body.search && !body.offset) {
         try {
           const limits = await plan(ctx);
@@ -428,9 +413,7 @@ export async function handler(req: Request, stream?: ChatStream): Promise<Respon
       (async () => { const t = Date.now(); const r = await inventory(ctx, input.binId, '', 0, factRequests.includes('list') ? 1500 : fact ? 1 : 200, input.language); invMs = Date.now() - t; return r; })(),
       (async () => {
         const t = Date.now();
-        const r = typeof getAssistantName === 'function'
-          ? await getAssistantName(ctx)
-          : { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
+        const r = { name: DEFAULT_ASSISTANT_NAME, isCustom: false };
         prefMs = Date.now() - t;
         return r;
       })()
@@ -468,15 +451,13 @@ export async function handler(req: Request, stream?: ChatStream): Promise<Respon
       }
       initial.limit = 200;
     }
-    let assistantName = assistantPref.name;
-    let assistantIsCustom = assistantPref.isCustom;
+    const assistantName = assistantPref.name;
     const allowWeb = requestsWebPrices(input.query, input.history);
     const simpleGreetingOrMetrics =
       !input.image &&
       /^(?:hola|hi|hello|hey|buenos d[ií]as|buenas tardes|buenas noches|gracias|thanks|ok|okay|qu[eé] tal|c[oó]mo est[aá]s|qui[eé]n eres|c[oó]mo te llamas|who are you|what is your name|cu[aá]ntos [ií]tems|cu[aá]ntas cajas|cu[aá]l es el valor|how many items|how many bins|total value)[\s?!.,]*$/i.test(input.query.trim().replace(/^[¿¡]+/, '')) || (!input.image && /^(?:cu[aá]ntos (?:[ií]tems|art[ií]culos|productos) tengo(?: en total)?|cu[aá]ntas (?:cajas|ubicaciones) tengo(?: en total)?|how many (?:items|bins|locations) do i have(?: in total)?)[?!.\s]*$/i.test(input.query.trim().replace(/^[¿¡]+/, '')));
     const needsToolPhase =
       allowWeb ||
-      requestsAssistantRename(input.query, input.history) ||
       (initial.hasMore !== false && !simpleGreetingOrMetrics);
     const privateValues = [ctx.actor, ctx.owner, ...initial.binsSummary.map((b: any) => b.id), ...initial.locationsSummary.flatMap((l: any) => [l.id, l.address || ''])];
     const parts: any[] = [{
@@ -504,14 +485,14 @@ export async function handler(req: Request, stream?: ChatStream): Promise<Respon
     const evidence: any[] = [];
     const phase1Start = Date.now();
     const thinkingConfig = { thinkingBudget: 0 };
-    // Bounded read-only tool loop (plus user assistant-name preference). Skipped completely
-    // when initial inventory is already complete and neither web prices nor rename is requested.
+    // Bounded read-only tool loop . Skipped completely
+    // when initial inventory is already complete and no web prices are requested.
     if (needsToolPhase) for (let round = 0; round < 4 && toolCalls < 6 && evidenceSize < 120000; round++) {
       phase1Rounds++;
       const candidate = await gemini({
         systemInstruction: {
           parts: [{
-            text: SYSTEM + assistantNameInstruction(assistantName, assistantIsCustom) + languageInstruction(input.language) + '\nThis phase gathers evidence using read tools and saves a custom assistant name via set_assistant_name if the user chooses or changes your name. If you already have sufficient data and no name change is requested, respond READY. Do not draft the final response to the user or action proposals yet.'
+            text: SYSTEM + assistantNameInstruction() + languageInstruction(input.language) + '\nThis phase gathers evidence using read tools. If you already have sufficient data, respond READY. Do not draft the final response to the user or action proposals yet.'
           }]
         },
         contents,
@@ -577,22 +558,6 @@ export async function handler(req: Request, stream?: ChatStream): Promise<Respon
               information: input.language === 'es' ? 'No se pudo verificar precios web en esta consulta.' : 'Could not verify web prices for this query.'
             };
           }
-        } else if (name === 'set_assistant_name') {
-          try {
-            const saved = typeof setAssistantName === 'function'
-              ? await setAssistantName(ctx, args.name)
-              : text(args.name, 40, true);
-            assistantName = saved;
-            assistantIsCustom = saved.toLowerCase() !== DEFAULT_ASSISTANT_NAME.toLowerCase();
-            result = { saved: true, assistantName: saved };
-          } catch {
-            result = {
-              saved: false,
-              error: input.language === 'es'
-                ? 'Nombre inválido. Pide un nombre corto de 1 a 40 caracteres.'
-                : 'Invalid name. Ask for a short name between 1 and 40 characters.'
-            };
-          }
         } else {
           result = {
             error: input.language === 'es' ? 'Herramienta no disponible o límite de consultas alcanzado.' : 'Tool unavailable or query limit reached.'
@@ -647,7 +612,7 @@ export async function handler(req: Request, stream?: ChatStream): Promise<Respon
     const finalRequest = {
       systemInstruction: {
         parts: [{
-          text: (isSimpleReadOnly ? READONLY_SYSTEM : SYSTEM) + assistantNameInstruction(assistantName, assistantIsCustom) + languageInstruction(input.language)
+          text: (isSimpleReadOnly ? READONLY_SYSTEM : SYSTEM) + assistantNameInstruction() + languageInstruction(input.language)
         }]
       },
       // Structured output is a separate request, with tool results as data (no tool calls).

@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 import { CopilotArtifactEditor } from './CopilotArtifactEditor';
 import { SafeMarkdown, SearchSuggestions } from './SafeMarkdown';
 import { CopilotVoiceStream, type LiveState } from '@/services/copilotVoiceStream';
-import { webWakeWordService } from '@/services/webWakeWordService';
+import { openPermissionSettings } from '@/services/appPermissions';
 import { voiceService } from '@/services/voiceService';
 import { CopilotServiceError, DEFAULT_ASSISTANT_NAME, type ActionProposal, type ChatMessage, type CopilotBillingInfo, type CopilotChatSession, type CopilotQuotaInfo, MAX_CHATS_PER_USER, MAX_FILES_PER_USER, MAX_MESSAGES_PER_CHAT, loadCopilotSessions, welcomeMessage, createCopilotSession, saveSessionMessages, deleteCopilotSession, fetchLiveInventoryContext, streamQueryToBoxBinCopilot, prepareInventoryDocument, executeCreateItem, executeCreateBin, executeMoveItem, executeAssignLocation, executeCreateLocation, executeUpdateItem, executeUpdateBin, executeUpdateLocation } from '@/services/boxbinCopilotService';
 const titles = (): Record<string, string> => ({
@@ -31,6 +31,7 @@ const titles = (): Record<string, string> => ({
   generate_inventory_pdf: ct('preparePdf'),
   generate_image: ct('generateImage')
 });
+const countsTowardLimit = (m: ChatMessage) => !m.id.startsWith('welcome-') && !m.id.startsWith('voice-greet-');
 const errorText = (e: unknown) => e instanceof Error ? e.message : ct('operationFailed');
 function formatCallDuration(totalSeconds: number) {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -78,8 +79,11 @@ export function BoxBinCopilotDrawer() {
     [sessionId, setSessionId] = useState<string | null>(null);
   const [binId, setBinId] = useState<string | null>(null),
     [context, setContext] = useState<any>(null),
-    [contextError, setContextError] = useState(''),
-    [assistantName, setAssistantName] = useState(DEFAULT_ASSISTANT_NAME);
+    [contextError, setContextError] = useState('');
+  const assistantName = DEFAULT_ASSISTANT_NAME;
+  const autoOpenRef = useRef<ChatMessage | null>(null);
+  const autoOpenedRef = useRef(new Set<string>());
+  const [outOfCallTime, setOutOfCallTime] = useState(false);
   const [busy, setBusy] = useState(false),
     busyRef = useRef(false),
     [listening, setListening] = useState(false);
@@ -91,8 +95,6 @@ export function BoxBinCopilotDrawer() {
   const [callElapsedSeconds, setCallElapsedSeconds] = useState(0);
   const callStartedAtRef = useRef<number | null>(null);
   const voiceStream = useRef<CopilotVoiceStream | null>(null);
-  const pendingWakePromptRef = useRef('');
-  const standbyContextRef = useRef<{ callId: number; sessionId: string | null } | null>(null);
   const liveMessages = useRef<ChatMessage[]>([]);
   const livePartial = useRef<{ id: string; input: string; output: string } | null>(null);
   const liveSave = useRef<Promise<void>>(Promise.resolve());
@@ -105,9 +107,6 @@ export function BoxBinCopilotDrawer() {
     finish?.();
     livePartial.current = null;
     callEpoch.current++;
-    standbyContextRef.current = null;
-    pendingWakePromptRef.current = '';
-    webWakeWordService.stop();
     voiceStream.current?.stop();
     voiceStream.current = null;
     callStartedAtRef.current = null;
@@ -188,7 +187,7 @@ export function BoxBinCopilotDrawer() {
     return Number.isFinite(createdMs) && Number.isFinite(startMs) && createdMs >= startMs;
   };
   const locked = busy || !!artifact || callActive;
-  const limitReached = messages.filter(m => !m.id.startsWith('welcome-')).length >= maxMessagesPerChat;
+  const limitReached = messages.filter(countsTowardLimit).length >= maxMessagesPerChat;
   const applyBillingUpdate = useCallback((billing?: CopilotBillingInfo) => {
     if (!billing) return;
     setContext((prev: any) => {
@@ -247,9 +246,6 @@ export function BoxBinCopilotDrawer() {
       const ctx = await fetchLiveInventoryContext(userId, binId);
       if (identity.current === userId && request === contextRequest.current) {
         setContext(ctx);
-        if (typeof ctx?.assistantName === 'string' && ctx.assistantName.trim()) {
-          setAssistantName(ctx.assistantName.trim());
-        }
         setContextError('');
       }
     } catch (e) {
@@ -267,7 +263,6 @@ export function BoxBinCopilotDrawer() {
     setSessions([]);
     setSessionId(null);
     setMessages([welcomeMessage()]);
-    setAssistantName(DEFAULT_ASSISTANT_NAME);
     setBinId(null);
     setContext(null);
     setAttached(undefined);
@@ -289,7 +284,6 @@ export function BoxBinCopilotDrawer() {
     return () => {
       live = false;
       epoch.current++;
-      webWakeWordService.stop();
       voiceStream.current?.stop();
       voiceService.stopListening();
     };
@@ -327,7 +321,6 @@ export function BoxBinCopilotDrawer() {
   }, [isOpen]);
   useEffect(() => {
     return () => {
-      webWakeWordService.stop();
       voiceStream.current?.stop();
       voiceService.stopListening();
     };
@@ -343,7 +336,7 @@ export function BoxBinCopilotDrawer() {
     if (previousLanguage.current === language) return;
     previousLanguage.current = language;
     voiceService.stopListening();
-    if (voiceStream.current || webWakeWordService.isActive()) { cancelVoice(); setVoiceWarning(ct('languageChanged')); }
+    if (voiceStream.current) { cancelVoice(); setVoiceWarning(ct('languageChanged')); }
   }, [language]);
   const selectSession = (s: CopilotChatSession) => {
     cancelVoice();
@@ -409,7 +402,6 @@ export function BoxBinCopilotDrawer() {
     let id = initialSessionId;
     const isCurrentCall = () => callId === callEpoch.current && identity.current === userId;
     if (!isCurrentCall()) return;
-    standbyContextRef.current = null;
     const save = (list: ChatMessage[]) => {
       const chatId = id;
       if (!chatId) return;
@@ -418,24 +410,25 @@ export function BoxBinCopilotDrawer() {
     };
     const complete = (data: { id: string; input: string; interrupted: boolean; answer: import('@/services/boxbinCopilotService').CopilotResponse }) => {
       if (!isCurrentCall()) return;
-      const list: ChatMessage[] = [...liveMessages.current,
-      { id: `voice-user-${data.id}`, sender: 'user', text: data.input || ct('voiceNoTranscript'), timestamp: new Date() },
+      const isGreeting = /^(greet|bye)-/.test(data.id);
+      const botId = `${isGreeting ? 'voice-greet' : 'voice-bot'}-${data.id}`;
+      const list: ChatMessage[] = [...liveMessages.current.filter(m => m.id !== botId && m.id !== `voice-user-${data.id}`),
+      ...(isGreeting ? [] : [{ id: `voice-user-${data.id}`, sender: 'user' as const, text: data.input || ct('voiceNoTranscript'), timestamp: new Date() }]),
       {
-        id: `voice-bot-${data.id}`, sender: 'copilot', text: data.answer.reply + (data.interrupted ? `\n\n[${ct('interrupted')}]` : ''), timestamp: new Date(), isStreaming: false,
+        id: botId, sender: 'copilot', text: data.answer.reply + (data.interrupted ? `\n\n[${ct('interrupted')}]` : ''), timestamp: new Date(), isStreaming: false,
         responseTimeMs: data.answer.responseTimeMs, responseTimeKind: data.answer.responseTimeKind,
         actions: data.answer.suggestedActions, suggestedQuestions: data.answer.suggestedQuestions,
         actionProposal: data.interrupted ? undefined : data.answer.actionProposal || undefined,
         sources: data.answer.sources, searchSuggestions: data.answer.searchSuggestions, isValuation: data.answer.isValuation
       }
       ];
-      if (typeof data.answer.assistantName === 'string' && data.answer.assistantName.trim()) {
-        setAssistantName(data.answer.assistantName.trim());
-      }
       setLiveCaption({ input: data.input, output: data.answer.reply, responseTimeMs: data.answer.responseTimeMs });
       livePartial.current = null;
       liveMessages.current = list;
       setMessages(list); save(list);
-      if (list.filter(m => !m.id.startsWith('welcome-')).length >= maxMessagesPerChat) {
+      const answer = list[list.length - 1];
+      if (answer.actionProposal?.type === 'focus_bin_chat') autoOpenRef.current = answer;
+      if (list.filter(countsTowardLimit).length >= maxMessagesPerChat) {
         voiceStream.current?.stop();
         setVoiceWarning(ct('messageLimit'));
       }
@@ -458,13 +451,6 @@ export function BoxBinCopilotDrawer() {
         }
         if (!isCurrentCall()) return;
         setLiveState(state);
-        if (state === 'listening' && pendingWakePromptRef.current) {
-          const initialPrompt = pendingWakePromptRef.current;
-          pendingWakePromptRef.current = '';
-          window.setTimeout(() => {
-            if (isCurrentCall()) voiceStream.current?.sendText(initialPrompt);
-          }, 120);
-        }
       },
       onTranscript: data => {
         if (!isCurrentCall()) return;
@@ -476,18 +462,15 @@ export function BoxBinCopilotDrawer() {
         ]);
       },
       onTurn: complete,
-      onAssistantName: name => {
-        if (identity.current === userId && name.trim()) setAssistantName(name.trim());
-      },
       onUsage: ({ usage }) => {
         if (identity.current === userId) applyBillingUpdate(usage);
       },
       onWarning: (message, detail) => {
         if (isCurrentCall()) {
-          setVoiceWarning(message);
-          if (detail?.code === 'COPILOT_INSUFFICIENT_TOKENS' || detail?.code === 'COPILOT_SUBSCRIPTION') {
-            setBillingCta({ code: detail.code, requiredTokens: detail.requiredTokens });
+          if (['COPILOT_VOICE_CREDIT', 'COPILOT_INSUFFICIENT_TOKENS', 'COPILOT_SUBSCRIPTION'].includes(detail?.code || '')) {
+            setOutOfCallTime(true); setVoiceWarning(''); return;
           }
+          setVoiceWarning(message);
           const lower = message.toLowerCase();
           if (
             lower.includes('finalizada') ||
@@ -503,73 +486,42 @@ export function BoxBinCopilotDrawer() {
     });
     voiceStream.current = call;
     const prepared = call.prepare();
-    const connected = call.connect(binId);
+    const connected = prepared.then(() => { if (isCurrentCall()) return call.connect(binId); });
     try {
       const created = id
         ? Promise.resolve(id)
-        : createCopilotSession(userId, ct('voiceConversation'), binId || undefined, maxChats).then(chatId => {
+        : prepared.then(() => {
+            if (!isCurrentCall()) return null;
+            return createCopilotSession(userId, ct('voiceConversation'), binId || undefined, maxChats);
+          }).then(chatId => {
+            if (!chatId) return;
             id = chatId;
-            if (isCurrentCall()) setSessionId(chatId);
+            if (isCurrentCall()) {
+              setSessionId(chatId);
+              // A fast greeting can arrive while the chat row is still being created.
+              if (liveMessages.current.length > messages.length) save(liveMessages.current);
+            }
             return chatId;
           });
       await Promise.all([created, prepared, connected]);
       if (!isCurrentCall() || voiceStream.current !== call) { call.stop(); return; }
     } catch (error) {
+      if (isCurrentCall()) setVoiceWarning(errorText(error));
       call.stop();
-      if (isCurrentCall()) { setVoiceWarning(errorText(error)); cancelVoice(); }
     }
   };
-  const activateFromStandby = () => {
-    if (liveState !== 'standby' || !standbyContextRef.current) return;
-    const { callId, sessionId: standbySessionId } = standbyContextRef.current;
-    webWakeWordService.stop();
-    setMicMuted(false);
-    setLiveCaption({ input: '', output: '' });
-    void connectLiveCall(callId, standbySessionId);
-  };
-  const startCall = async (options?: { skipWakeWord?: boolean }) => {
-    if (!userId || busyRef.current || voiceStream.current || webWakeWordService.isActive() || artifact || attached || limitReached) return;
+  const startCall = async () => {
+    if (!userId || busyRef.current || voiceStream.current || artifact || attached || limitReached) return;
     voiceService.stopListening();
     setVoiceMode('voice');
     setLiveCaption({ input: '', output: '' });
     callStartedAtRef.current = null;
-    pendingWakePromptRef.current = '';
     setCallElapsedSeconds(0);
-    setVoiceWarning(''); setBillingCta(null); setMicMuted(false);
+    setVoiceWarning(''); setBillingCta(null); setOutOfCallTime(false); setMicMuted(false);
     const callId = ++callEpoch.current;
-    const initialSessionId = sessionId;
     liveMessages.current = messages;
     livePartial.current = null;
-
-    if (!options?.skipWakeWord && webWakeWordService.isSupported()) {
-      standbyContextRef.current = { callId, sessionId: initialSessionId };
-      setLiveState('standby');
-      let fallbackToDirect = false;
-      const started = webWakeWordService.start({
-        assistantName,
-        language,
-        onWake: ({ trailingText }) => {
-          if (callId !== callEpoch.current || identity.current !== userId) return;
-          pendingWakePromptRef.current = trailingText || '';
-          setLiveCaption({ input: '', output: '' });
-          void connectLiveCall(callId, initialSessionId);
-        },
-        onUnavailable: () => {
-          if (callId !== callEpoch.current || identity.current !== userId) return;
-          fallbackToDirect = true;
-        }
-      });
-      if (!started) {
-        if (fallbackToDirect) {
-          await connectLiveCall(callId, initialSessionId);
-        } else {
-          cancelVoice();
-        }
-      }
-      return;
-    }
-
-    await connectLiveCall(callId, initialSessionId);
+    await connectLiveCall(callId, sessionId);
   };
   const sendLiveText = () => {
     const text = query.trim();
@@ -637,9 +589,6 @@ export function BoxBinCopilotDrawer() {
       id = resolvedId;
       if (turn !== epoch.current) return;
       applyBillingUpdate(response.billing);
-      if (typeof response.assistantName === 'string' && response.assistantName.trim()) {
-        setAssistantName(response.assistantName.trim());
-      }
       const completed: ChatMessage = {
         ...placeholder,
         responseTimeMs: response.responseTimeMs,
@@ -655,6 +604,7 @@ export function BoxBinCopilotDrawer() {
       };
       const list = [...previous, user, completed];
       setMessages(list);
+      if (completed.actionProposal?.type === 'focus_bin_chat') autoOpenRef.current = completed;
       await persist(list, id, binId, photo ? 1 : 0);
     } catch (e) {
       if (turn !== epoch.current) return;
@@ -732,12 +682,14 @@ export function BoxBinCopilotDrawer() {
         return;
       }
       if (p.type === 'focus_bin_chat') {
+        cancelVoice();
+        await liveSave.current.catch(() => {});
         await fetchLiveInventoryContext(userId, p.data.binId);
         if (turn !== epoch.current) return;
         setBinId(p.data.binId);
         await completeProposal(msg.id, p, ct('focusedChat', { name: p.data.binName }), 'executed', p.data.binId);
         setIsOpen(false);
-        navigate(`/bin-details/${p.data.binId}`);
+        navigate(`/bin-details/${encodeURIComponent(p.data.binId)}${p.data.searchQuery ? `?q=${encodeURIComponent(p.data.searchQuery)}` : ''}`);
         return;
       }
       const executors = {
@@ -765,6 +717,16 @@ export function BoxBinCopilotDrawer() {
       }
     }
   };
+  useEffect(() => {
+    const msg = autoOpenRef.current;
+    if (!msg || busy || artifact) return;
+    autoOpenRef.current = null;
+    if (autoOpenedRef.current.has(msg.id)) return;
+    autoOpenedRef.current.add(msg.id);
+    void execute(msg);
+    // Execute only a newly received navigation proposal, never one loaded from history.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, messages, artifact]);
   const removeSession = async (id: string) => {
     if (busyRef.current || artifact) return;
     busyRef.current = true;
@@ -965,11 +927,7 @@ export function BoxBinCopilotDrawer() {
             <div className="copilot-voice-stage">
               <div className="copilot-voice-top-status">
                 <span className={`copilot-voice-state-label ${micMuted ? 'is-muted' : ''}`}>
-                  {liveState === 'standby'
-                    ? micMuted
-                      ? ct('micMuted')
-                      : ct('standbyBadge')
-                    : liveState === 'responding'
+                  {liveState === 'responding'
                     ? ct('speaking', { name: assistantName })
                     : ct(liveState === 'connecting' ? 'connecting' : liveState === 'reconnecting' ? 'reconnecting' : micMuted ? 'micMuted' : 'listening')}
                 </span>
@@ -984,11 +942,10 @@ export function BoxBinCopilotDrawer() {
                 onClick={() => {
                   if (liveState === 'responding') {
                     voiceStream.current?.stopAudio();
-                  } else if (liveState === 'standby') {
-                    activateFromStandby();
+
                   }
                 }}
-                aria-label={liveState === 'responding' ? ct('stopAudio') : liveState === 'standby' ? ct('standbyTalkNow') : ct('voiceMode')}
+                aria-label={liveState === 'responding' ? ct('stopAudio') : ct('voiceMode')}
               >
                 {liveState === 'connecting' || liveState === 'reconnecting' ? (
                   <Loader2 className="size-10 animate-spin text-[#D99A00]" />
@@ -1001,7 +958,7 @@ export function BoxBinCopilotDrawer() {
                         key={i}
                         className="copilot-voice-bar"
                         style={{
-                          height: `${liveState === 'responding' ? h : liveState === 'standby' ? Math.round(h * 0.42) : Math.round(h * 0.65)}px`,
+                          height: `${liveState === 'responding' ? h : Math.round(h * 0.65)}px`,
                           animationDelay: `${i * 0.11}s`,
                         }}
                       />
@@ -1013,8 +970,8 @@ export function BoxBinCopilotDrawer() {
               <p className="copilot-voice-tap-hint">
                 {liveState === 'responding'
                   ? (language === 'es' ? 'Toca para interrumpir' : 'Tap to jump in')
-                  : liveState === 'standby'
-                  ? (language === 'es' ? 'Toca para hablar' : 'Tap to talk')
+                  : liveState === 'connecting' || liveState === 'reconnecting'
+                  ? ct('connecting')
                   : micMuted
                   ? ct('micMuted')
                   : (language === 'es' ? 'Te estoy escuchando...' : 'Listening to you...')}
@@ -1026,33 +983,13 @@ export function BoxBinCopilotDrawer() {
                 </p>
               )}
 
-              {voiceProposal && (
+              {voiceProposal && voiceProposal.type !== 'focus_bin_chat' && (
                 <div className="copilot-voice-proposal">
                   <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{ct('voiceActionReady')}</p>
                   <p className="mt-1 text-sm font-semibold text-slate-900">{titles()[voiceProposal.type] || ct('proposal')}</p>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">{ct('voiceActionHint')}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {voiceProposal.type === 'focus_bin_chat' ? (
-                      <Button
-                        type="button"
-                        className="min-h-10 rounded-xl bg-brand-600 px-4 text-xs font-semibold text-white hover:bg-brand-700 shadow-md flex items-center gap-1.5"
-                        onClick={() => {
-                          if (voiceProposalMessage) void execute(voiceProposalMessage);
-                        }}
-                      >
-                        <Check className="size-4 shrink-0" />
-                        <span>{ct('confirmAction')}{voiceProposal.data.binName ? ` (${voiceProposal.data.binName})` : ''}</span>
-                      </Button>
-                    ) : (
-                      <Button type="button" variant="secondary" className="min-h-10 rounded-xl text-xs" onClick={reviewVoiceAction}>
-                        {ct('reviewAction')}
-                      </Button>
-                    )}
-                    {voiceProposal.type === 'focus_bin_chat' && (
-                      <Button type="button" variant="ghost" className="min-h-10 rounded-xl text-xs text-slate-600 hover:bg-amber-100" onClick={reviewVoiceAction}>
-                        {ct('reviewAction')}
-                      </Button>
-                    )}
+                    <Button type="button" variant="secondary" className="min-h-10 rounded-xl text-xs" onClick={reviewVoiceAction}>{ct('reviewAction')}</Button>
                   </div>
                 </div>
               )}
@@ -1077,7 +1014,7 @@ export function BoxBinCopilotDrawer() {
                 <p className="copilot-welcome-subtitle">{ct('welcomeShort')}</p>
                 <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-medium text-brand-800">
                   <Mic className="size-3.5 shrink-0" />
-                  <span>{ct('heyStartLabel', { name: assistantName })}</span>
+                  <span>{ct('callStartLabel', { name: assistantName })}</span>
                 </p>
               </>}
               {messages.length === 1 ? <ResponsiveDisclosure label={t('workspaceDesign.aboutCopilot')} className="copilot-about">
@@ -1127,8 +1064,7 @@ export function BoxBinCopilotDrawer() {
                   aria-pressed={micMuted}
                   onClick={() => {
                     const next = !micMuted;
-                    if (liveState === 'standby') webWakeWordService.setMuted(next);
-                    else voiceStream.current?.mute(next);
+                    voiceStream.current?.mute(next);
                     setMicMuted(next);
                   }}
                 >
@@ -1148,14 +1084,23 @@ export function BoxBinCopilotDrawer() {
                 <div className="copilot-call-status">
                   <span role="status"><span className={`copilot-live-dot ${micMuted ? 'is-muted' : ''}`} /><span>{ct('voiceLive')}</span><span className="copilot-call-timer">{callDurationLabel}</span></span>
                   <div className="flex items-center gap-1">
-                    <Button size="icon" variant="ghost" className="copilot-mute-button" aria-label={ct(micMuted ? 'unmuteCall' : 'muteCall')} aria-pressed={micMuted} onClick={() => { const next = !micMuted; if (liveState === 'standby') webWakeWordService.setMuted(next); else voiceStream.current?.mute(next); setMicMuted(next); }}>{micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}</Button>
+                    <Button size="icon" variant="ghost" className="copilot-mute-button" aria-label={ct(micMuted ? 'unmuteCall' : 'muteCall')} aria-pressed={micMuted} onClick={() => { const next = !micMuted; voiceStream.current?.mute(next); setMicMuted(next); }}>{micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}</Button>
                     <Button type="button" variant="ghost" size="sm" className="h-9 rounded-full px-3 text-xs" onClick={() => setVoiceMode('voice')}><AudioLines className="mr-1 size-3.5" />{ct('switchToVoice')}</Button>
                     <Button size="icon" variant="ghost" aria-label={ct('endCall')} className="size-9 rounded-full bg-red-500 text-white hover:bg-red-600" onClick={cancelVoice}><PhoneOff className="size-4" /></Button>
                   </div>
                 </div>
               </div>
             ) : null}
-            {voiceWarning && <p role="status" className="mb-2 text-xs leading-relaxed text-amber-800">{voiceWarning}</p>}
+            {voiceWarning && <div role="status" className="mb-2 text-xs leading-relaxed text-amber-800"><span>{voiceWarning}</span>{voiceWarning === ct('micPermissionSettings') && <button className="ml-2 underline" onClick={openPermissionSettings}>{t('permissions.title')}</button>}</div>}
+            {outOfCallTime && !callActive && <div role="alert" className="mb-2 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">{ct('outOfCallTimeTitle')}</p>
+              {!!quota && !!renewalDateLabel && <p>{ct('callTimeComesBack', { seconds: quota.limits.monthlyVoiceSeconds, date: renewalDateLabel })}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => { setIsOpen(false); navigate('/tokensai'); }}>{ct('buyTokensAction')}</Button>
+                <Button size="sm" variant="outline" onClick={() => { setIsOpen(false); navigate('/subscription'); }}>{ct('upgradePlanAction')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setOutOfCallTime(false); composer.current?.focus(); }}>{ct('textBoxBinInstead')}</Button>
+              </div>
+            </div>}
             {billingCta && (
               <div role="alert" className="mb-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
                 <p className="leading-relaxed">
@@ -1194,7 +1139,7 @@ export function BoxBinCopilotDrawer() {
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia('(pointer:fine)').matches) { e.preventDefault(); if (callActive) sendLiveText(); else void send(); } }}
                 className="block max-h-28 min-h-12 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-base leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-50 sm:text-sm" />
               <div className="copilot-composer-toolbar">
-                <div className="copilot-composer-tools"><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ''; }} /><Button type="button" size="icon" variant="ghost" className="copilot-tool-button" aria-label={ct('attachPhoto')} title={ct('attachPhoto')} disabled={locked || limitReached || (!quota && filesCount >= MAX_FILES_PER_USER)} onClick={() => fileInput.current?.click()}><Paperclip className="size-4" /></Button><Button type="button" size="icon" variant="ghost" className="copilot-tool-button" aria-label={ct(listening ? 'stopDictation' : 'dictateQuery')} title={ct(listening ? 'stopDictation' : 'dictateQuery')} aria-pressed={listening} disabled={locked || limitReached} onClick={() => { if (!voiceService.isSupported()) { toast.error(ct('unsupportedDictation')); return; } voiceService.toggleListening(t => setQuery(t), setListening, language); }}>{listening ? <MicOff className="size-4 text-red-600" /> : <Mic className="size-4" />}</Button><button type="button" aria-label={ct('startCall')} disabled={busy || !!artifact || limitReached || !!attached} className="copilot-call-button flex min-h-11 min-w-0 items-center gap-1.5 rounded-xl px-2 text-xs font-medium disabled:opacity-50" onClick={() => void startCall()}><Phone className="size-4 shrink-0" /><span>{ct('callAction')}</span></button></div>
+                <div className="copilot-composer-tools"><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ''; }} /><Button type="button" size="icon" variant="ghost" className="copilot-tool-button" aria-label={ct('attachPhoto')} title={ct('attachPhoto')} disabled={locked || limitReached || (!quota && filesCount >= MAX_FILES_PER_USER)} onClick={() => fileInput.current?.click()}><Paperclip className="size-4" /></Button><Button type="button" size="icon" variant="ghost" className="copilot-tool-button" aria-label={ct(listening ? 'stopDictation' : 'dictateQuery')} title={ct(listening ? 'stopDictation' : 'dictateQuery')} aria-pressed={listening} disabled={locked || limitReached} onClick={async () => { if (!voiceService.isSupported()) { toast.error(ct('unsupportedDictation')); return; } try { await voiceService.toggleListening(t => setQuery(t), setListening, language); } catch (error) { toast.error(errorText(error)); } }}>{listening ? <MicOff className="size-4 text-red-600" /> : <Mic className="size-4" />}</Button><button type="button" aria-label={ct('startCall')} disabled={busy || !!artifact || limitReached || !!attached} className="copilot-call-button flex min-h-11 min-w-0 items-center gap-1.5 rounded-xl px-2 text-xs font-medium disabled:opacity-50" onClick={() => void startCall()}><Phone className="size-4 shrink-0" /><span>{ct('callAction')}</span></button></div>
                 <Button type="submit" size="icon" aria-label={ct('sendQuery')} disabled={limitReached || (callActive ? !query.trim() : locked || !query.trim() && !attached)} className="copilot-send">{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
               </div>
             </form>

@@ -1,4 +1,5 @@
 import { copilotText as ct } from '@/lib/copilotI18n';
+import { requireMicrophonePermission } from './appPermissions';
 export class CopilotMicrophone {
   private context: AudioContext | null = null;
   private ownsContext = false;
@@ -10,6 +11,8 @@ export class CopilotMicrophone {
   private muted = false;
 
   private async acquireStream(): Promise<MediaStream> {
+    await requireMicrophonePermission();
+    if (this.stopped) throw new Error(ct('callCancelled'));
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },

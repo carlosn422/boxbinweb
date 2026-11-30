@@ -2,6 +2,7 @@ import "./dashboard.css";
 import { useAuth } from "@/context/AuthContext";
 import { Sidebar } from "./Sidebar";
 import { BoxBinCopilotDrawer } from "@/components/ai/BoxBinCopilotDrawer";
+import { PermissionSetupGate } from './PermissionSetupGate';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -10,7 +11,7 @@ interface DashboardLayoutProps {
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { currentUser } = useAuth();
   return (
-    <div className="boxbin-dashboard">
+    <PermissionSetupGate><div className="boxbin-dashboard">
       {/* Sidebar (Desktop navigation + Mobile top bar & slide-over drawer) */}
       <Sidebar />
       
@@ -26,6 +27,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* BoxBin AI Copilot Assistant (Floating + Slide-over Drawer) */}
       <BoxBinCopilotDrawer key={currentUser?.id || "anonymous"} />
-    </div>
+    </div></PermissionSetupGate>
   );
 }

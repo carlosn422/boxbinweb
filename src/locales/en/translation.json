@@ -808,7 +808,7 @@
     "confirmAction": "Confirm action",
     "discarded": "Proposal discarded.",
     "discard": "Discard",
-    "startCall": "Start a call with BoxBin Copilot",
+    "startCall": "Start call with BoxBin",
     "talkGemini": "Talk to BoxBin Copilot",
     "connecting": "Connecting…",
     "reconnecting": "Reconnecting…",
@@ -837,7 +837,7 @@
     "historyError": "Could not load history. Try again or contact the administrator.",
     "inventoryQuery": "Inventory query",
     "historyImportError": "Your local chats are still available, but could not be imported into Supabase history.",
-    "welcome": "I'm **{{name}}**. I can find your items, bins and locations, calculate recorded values, look up web prices with sources and prepare actions for you to review before saving. If you'd like to call me by another name, just tell me!",
+    "welcome": "I'm **{{name}}**. I can find your items, bins and locations, calculate recorded values, look up web prices with sources and prepare actions for you to review before saving.",
     "questionTools": "Where did I store my tools?",
     "questionValue": "What is the recorded value of my inventory?",
     "questionGarage": "Which bins are in my garage?",
@@ -862,7 +862,7 @@
     "micBrowser": "Use a browser with microphone support over HTTPS to start the call.",
     "callCancelled": "Call cancelled.",
     "micStartError": "Could not activate the microphone.",
-    "micPermission": "Allow microphone access to talk. Text chat is still available.",
+    "micPermission": "Enable the microphone in this site’s permissions in your browser’s address bar, then call again.",
     "unsupportedAudio": "This browser does not support voice playback.",
     "enableAudio": "Enable audio in your browser to hear the response.",
     "audioPaused": "The browser paused audio. The response continues in text.",
@@ -1055,7 +1055,13 @@
     "buyTokensAction": "Buy AI Tokens",
     "upgradePlanAction": "Upgrade Plan",
     "aspectWidescreen": "Widescreen",
-    "noLocation": "No location"
+    "noLocation": "No location",
+    "callStartLabel": "Tap to call {{name}}",
+    "outOfCallTimeTitle": "We've used all our call time",
+    "callTimeComesBack": "{{seconds}} free seconds come back {{date}}",
+    "textBoxBinInstead": "Text BoxBin instead",
+    "maybeLater": "Maybe later",
+    "micPermissionSettings": "Enable the microphone in this site’s permissions in your browser’s address bar, then call again."
   },
   "inventory": {
     "sessionRequired": "Sign in before changing inventory.",
@@ -1243,5 +1249,23 @@
     "toolExportDesc": "Export an executive-ready PDF register with photos for insurance or moving, in one click.",
     "ctaDashboard": "Go to my dashboard",
     "ctaSignIn": "Sign in to get started"
+  },
+  "permissions": {
+    "title": "Browser permissions",
+    "intro": "Set up your microphone when you enter. You can keep using the website without granting access.",
+    "microphone": "Microphone",
+    "audioUse": "For BoxBin calls and dictation. During a call, audio is sent to our servers and Google Gemini; transcripts may be saved in your history. Dictation uses your browser’s speech service. Granting permission does not start a call.",
+    "files": "Photos and files use the system picker. We do not request general access to your gallery, camera or notifications.",
+    "browser": "Permissions are saved in this browser. If you block them or they expire, enable them in the site permissions in your address bar.",
+    "privacy": "Privacy",
+    "terms": "Terms and conditions",
+    "configure": "Set up microphone",
+    "configuring": "Setting up…",
+    "skip": "Continue without granting",
+    "continue": "Continue",
+    "granted": "Microphone enabled. You can now call BoxBin.",
+    "settings": "Open this site’s permissions in the address bar and allow the microphone. If your browser cannot check permission, use a compatible browser for calls.",
+    "check": "Check permission",
+    "close": "Close settings"
   }
 }

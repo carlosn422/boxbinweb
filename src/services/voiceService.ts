@@ -1,4 +1,5 @@
 // Voice-to-Text Recognition Service using Web Speech API
+import { requireMicrophonePermission } from './appPermissions';
 
 interface SpeechRecognitionEvent {
   resultIndex: number;
@@ -29,6 +30,7 @@ interface SpeechRecognitionInstance {
 export class VoiceDictationService {
   private recognition: SpeechRecognitionInstance | null = null;
   private isListening = false;
+  private generation = 0;
   private onTranscriptCallback: ((text: string, isFinal: boolean) => void) | null = null;
   private onStateChangeCallback: ((listening: boolean) => void) | null = null;
 
@@ -87,12 +89,15 @@ export class VoiceDictationService {
     return Boolean(this.recognition);
   }
 
-  public startListening(
+  public async startListening(
     onTranscript: (text: string, isFinal: boolean) => void,
     onStateChange?: (listening: boolean) => void,
     language: 'en' | 'es' = 'en'
   ) {
     if (!this.recognition) return;
+    const generation = ++this.generation;
+    await requireMicrophonePermission();
+    if (generation !== this.generation) return;
     this.recognition.lang = language === 'es' ? 'es-MX' : 'en-US';
     this.onTranscriptCallback = onTranscript;
     this.onStateChangeCallback = onStateChange || null;
@@ -105,6 +110,7 @@ export class VoiceDictationService {
   }
 
   public stopListening() {
+    this.generation++;
     if (!this.recognition) return;
     try {
       this.recognition.stop();
@@ -115,16 +121,16 @@ export class VoiceDictationService {
     }
   }
 
-  public toggleListening(
+  public async toggleListening(
     onTranscript: (text: string, isFinal: boolean) => void,
     onStateChange?: (listening: boolean) => void,
     language: 'en' | 'es' = 'en'
-  ): boolean {
+  ): Promise<boolean> {
     if (this.isListening) {
       this.stopListening();
       return false;
     } else {
-      this.startListening(onTranscript, onStateChange, language);
+      await this.startListening(onTranscript, onStateChange, language);
       return true;
     }
   }

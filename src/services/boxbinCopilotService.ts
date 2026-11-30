@@ -3,7 +3,7 @@ import { supabase, supabaseAnonKey, supabaseUrl } from "@/lib/supabase";
 export const MAX_CHATS_PER_USER = 10;
 export const MAX_FILES_PER_USER = 15;
 export const MAX_MESSAGES_PER_CHAT = 20;
-export const DEFAULT_ASSISTANT_NAME = 'Boxbin';
+export const DEFAULT_ASSISTANT_NAME = 'BoxBin';
 export interface CopilotAction {
   label: string;
   path: string;
@@ -272,7 +272,7 @@ export async function saveSessionMessages(userId: string, sessionId: string, mes
     session = rows.find(s => s.id === sessionId);
   const payload = {
     messages: persistedMessages(messages),
-    messageCount: messages.length,
+    messageCount: messages.filter(m => !(m.sender === 'copilot' && (m.id.startsWith('welcome-') || m.id.startsWith('voice-greet-')))).length,
     filesCount: (session?.filesCount || 0) + filesCountIncrement,
     updatedAt: new Date().toISOString(),
     ...(titleUpdate ? {
