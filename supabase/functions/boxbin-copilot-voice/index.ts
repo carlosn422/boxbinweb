@@ -15,7 +15,9 @@ export async function handler(req: Request): Promise<Response> {
     const bearer = protocols.find(p => p.startsWith('bearer.'))?.slice(7) || queryJwt || undefined;
     if (!protocols.includes('boxbin-live-v1') || !bearer || bearer.length > 8000 || !/^[a-zA-Z0-9_.-]+$/.test(bearer)) throw new CopilotError('COPILOT_UNAUTHORIZED', 401);
     const ctx = await authenticate(new Request(req.url, { headers: { Authorization: `Bearer ${bearer}` } }));
+    const authenticatedAt = Date.now();
     const limits = await plan(ctx);
+    const planReadyAt = Date.now();
     const key = Deno.env.get('GEMINI_API_KEY');
     if (!key) throw new CopilotError('COPILOT_CONFIGURATION', 503);
     // Explicitly negotiate the application subprotocol requested by the
@@ -31,14 +33,18 @@ export async function handler(req: Request): Promise<Response> {
     });
     const edgeRuntime = (globalThis as { EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void } }).EdgeRuntime;
     edgeRuntime?.waitUntil?.(socketClosed);
-    attachSession(socket, ctx, key, Math.max(20000, 130000 - (Date.now() - startedAt)), limits?.copilot);
+    attachSession(socket, ctx, key, Math.max(20000, 130000 - (Date.now() - startedAt)), limits?.copilot, {
+      authenticationMs: authenticatedAt - startedAt,
+      planMs: planReadyAt - authenticatedAt
+    });
     return response;
   } catch (error) { return failure(error); }
 }
 
-export function attachSession(socket: WebSocket, ctx: Context, key: string, duration = 130000, entitlements: CopilotEntitlements = DEFAULT_COPILOT_ENTITLEMENTS) {
+export function attachSession(socket: WebSocket, ctx: Context, key: string, duration = 130000, entitlements: CopilotEntitlements = DEFAULT_COPILOT_ENTITLEMENTS, preflightTiming?: { authenticationMs: number; planMs: number }) {
   const sessionStartedAt = Date.now();
   let providerStartedAt = 0;
+  let providerConnectedAt = 0, contextReadyAt = 0, setupSentAt = 0;
   let language: CopilotLanguage = 'en';
   const localized = (en: string, es: string) => language === 'es' ? es : en;
   let provider: WebSocket | undefined;
@@ -201,13 +207,48 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       started = true; clearTimeout(idle);
       const input = prepareInput({ query: 'Voice conversation', language: data.language, binId: data.binId, chatHistory: data.chatHistory });
       scope = input.binId; language = input.language;
+      let setup: ReturnType<typeof liveSetup> | undefined;
+      const sendSetup = () => {
+        if (closed || !setup || setupSentAt || provider?.readyState !== WebSocket.OPEN) return;
+        setupSentAt = Date.now();
+        upstream({ setup });
+      };
+      const connectProvider = () => {
+        if (closed) return;
+        providerStartedAt = Date.now();
+        provider = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
+        provider.binaryType = 'arraybuffer';
+        provider.onopen = () => {
+          if (closed) { provider?.close(); return; }
+          providerConnectedAt = Date.now();
+          sendSetup();
+        };
+        provider.onerror = () => void fail(new CopilotError('COPILOT_UNAVAILABLE', 503));
+        provider.onclose = () => { if (!closed) void fail(new CopilotError('COPILOT_UNAVAILABLE', 503)); };
+        provider.onmessage = event => {
+          if (closed) return;
+          try {
+            const raw = typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
+            if (raw.length > 2000000 || queuedBytes + raw.length > 4000000) throw new CopilotError('COPILOT_UNAVAILABLE', 503);
+            const value = JSON.parse(raw);
+            // Cancel read-only work immediately, without waiting behind database IO.
+            for (const id of value.toolCallCancellation?.ids || []) { cancelled.add(id); jobs.get(id)?.abort(); }
+            if (value.serverContent?.interrupted) { turn?.abort.abort(); for (const job of jobs.values()) job.abort(); }
+            queuedBytes += raw.length;
+            queue = queue.then(() => receive(value)).catch(fail).finally(() => { queuedBytes -= raw.length; });
+          } catch (error) { void fail(error); }
+        };
+      };
       const [inv, pref, resumed] = await Promise.all([
-        inventory(ctx, scope, '', 0, 200, language), // Verify scope and load up to 200 items before connecting.
+        inventory(ctx, scope, '', 0, 200, language),
         typeof getAssistantName === 'function'
           ? getAssistantName(ctx)
           : Promise.resolve({ name: DEFAULT_ASSISTANT_NAME, isCustom: false }),
         data.resumeToken ? openResumePayload(data.resumeToken, ctx, scope, language) : Promise.resolve(undefined),
-        rpc(ctx.db, 'copilot_take_quota', { p_actor: ctx.actor, p_kind: 'live_connections', p_limit: 60 })
+        // Authentication and plan are already validated. Once rate-limited, open
+        // only the transport while loading context; send no setup, inventory or
+        // audio until scope/resume validation succeeds. Billing still follows setupComplete.
+        rpc(ctx.db, 'copilot_take_quota', { p_actor: ctx.actor, p_kind: 'live_connections', p_limit: 60 }).then(connectProvider)
       ]);
       initial = inv;
       assistantName = pref.name;
@@ -220,45 +261,40 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       }
       initialBlockCharged = Boolean(resumed);
       if (closed) return;
-      const setup = liveSetup(initial, input.history, handle, language, assistantName, assistantIsCustom);
+      contextReadyAt = Date.now();
+      setup = liveSetup(initial, input.history, handle, language, assistantName, assistantIsCustom);
       turn = newTurn();
-      providerStartedAt = Date.now();
-      provider = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
-      provider.binaryType = 'arraybuffer';
+      // Preserve the existing setup budget after context validation, even when
+      // the transport was opened earlier during a slow inventory read.
       setupTimer = setTimeout(() => void fail(new CopilotError('COPILOT_UNAVAILABLE', 503)), 15000);
-      provider.onopen = () => { if (closed) provider?.close(); else upstream({ setup }); };
-      provider.onerror = () => void fail(new CopilotError('COPILOT_UNAVAILABLE', 503));
-      provider.onclose = () => { if (!closed) void fail(new CopilotError('COPILOT_UNAVAILABLE', 503)); };
-      provider.onmessage = event => {
-        if (closed) return;
-        try {
-          const raw = typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
-          if (raw.length > 2000000 || queuedBytes + raw.length > 4000000) throw new CopilotError('COPILOT_UNAVAILABLE', 503);
-          const value = JSON.parse(raw);
-          // Cancel read-only work immediately, without waiting behind database IO.
-          for (const id of value.toolCallCancellation?.ids || []) { cancelled.add(id); jobs.get(id)?.abort(); }
-          if (value.serverContent?.interrupted) { turn?.abort.abort(); for (const job of jobs.values()) job.abort(); }
-          queuedBytes += raw.length;
-          queue = queue.then(() => receive(value)).catch(fail).finally(() => { queuedBytes -= raw.length; });
-        } catch (error) { void fail(error); }
-      };
+      sendSetup();
     } catch (error) { void fail(error); }
   };
   async function receive(value: any) {
-    if (closed || !turn) return;
+    if (closed) return;
     if (value.error) {
       const quota = value.error.code === 429 || value.error.code === 402 || value.error.status === 'RESOURCE_EXHAUSTED';
       throw new CopilotError(quota ? 'COPILOT_PROVIDER_QUOTA' : 'COPILOT_UNAVAILABLE', quota ? 429 : 503);
     }
+    if (!turn) return;
     if (value.setupComplete) {
       clearTimeout(setupTimer);
+      const billingStartedAt = Date.now();
       if (!initialBlockCharged) {
         initialBlockCharged = true;
         await chargeVoiceBlock(0);
         if (closed) return;
       }
       ready = true;
-      const timing = { readyMs: Date.now() - sessionStartedAt, providerSetupAndBillingMs: Date.now() - providerStartedAt };
+      const timing = {
+        ...preflightTiming,
+        readyMs: Date.now() - sessionStartedAt,
+        providerSetupAndBillingMs: Date.now() - providerStartedAt,
+        contextReadyMs: contextReadyAt - sessionStartedAt,
+        providerConnectMs: providerConnectedAt ? providerConnectedAt - providerStartedAt : 0,
+        providerSetupMs: billingStartedAt - setupSentAt,
+        initialBillingMs: Date.now() - billingStartedAt
+      };
       console.info('Copilot voice timing', timing);
       send({ type: 'ready', assistantName, debugTiming: timing });
       if (latestUsage) send({ type: 'usage', usage: latestUsage, elapsedSeconds, maxCallSeconds: entitlements.maxCallSeconds });
@@ -290,6 +326,8 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
       if (!part.inlineData?.mimeType?.startsWith('audio/pcm') || !part.inlineData?.data) continue;
       if (turn.responseTimeMs === undefined && turn.lastInputAt !== null) {
         turn.responseTimeMs = Math.max(0, Date.now() - turn.lastInputAt);
+        // Server transcript -> first received audio, not device playback latency.
+        console.info('Copilot voice response timing', { turnId: turn.id, responseTimeMs: turn.responseTimeMs });
       }
       const raw = atob(part.inlineData.data);
       turn.audio += raw.length;
@@ -304,6 +342,7 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         if (typeof call.id !== 'string' || call.id.length > 200 || pending.has(call.id)) throw new CopilotError('COPILOT_INVALID');
         if (cancelled.has(call.id)) continue;
         pending.add(call.id);
+        const toolStartedAt = Date.now();
         const job = new AbortController(); jobs.set(call.id, job);
         const signal = AbortSignal.any([current.abort.signal, job.signal, AbortSignal.timeout(30000)]);
         void current.tools.run(call.name, record(call.args), current.input, signal).then(result => {
@@ -317,7 +356,10 @@ export function attachSession(socket: WebSocket, ctx: Context, key: string, dura
         }).catch(() => {
           if (closed || turn !== current || current.abort.signal.aborted || job.signal.aborted || cancelled.has(call.id)) return;
           upstream({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { error: 'No se pudo validar o consultar. Pide aclaración; no inventes el resultado.' } }] } });
-        }).finally(() => { if (turn === current) { pending.delete(call.id); jobs.delete(call.id); } });
+        }).finally(() => {
+          console.info('Copilot voice tool timing', { turnId: current.id, tool: call.name, durationMs: Date.now() - toolStartedAt, aborted: signal.aborted });
+          if (turn === current) { pending.delete(call.id); jobs.delete(call.id); }
+        });
       }
     }
     if (content?.turnComplete && !content.interrupted) complete();

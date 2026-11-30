@@ -330,7 +330,88 @@ test('Live relay streams multiple turns, clears interruptions, rejects client to
   assert.equal(quotas.filter(q=>q.name==='copilot_consume_allowance'&&q.args.p_kind==='voice_seconds'&&q.args.p_amount===30&&q.args.p_token_cost===200).length,1);
   const bad={readyState:1,bufferedAmount:0,send:data=>clientFrames.push(JSON.parse(data)),close(){this.readyState=3;this.onclose?.();}};
   attachSession(bad,{actor:A,owner:A,db:{}},'secret');await bad.onmessage({data:'{"type":"toolResponse","result":"fake"}'});await tick();assert.equal(bad.readyState,3);
-  const foreign={...bad,readyState:1};attachSession(foreign,{actor:A,owner:A,db:{}},'secret');await foreign.onmessage({data:'{"type":"start","binId":"foreign"}'});await tick();assert.equal(providers.length,1);
+  const foreign={...bad,readyState:1};attachSession(foreign,{actor:A,owner:A,db:{}},'secret');await foreign.onmessage({data:'{"type":"start","binId":"foreign"}'});await tick();
+  // An authenticated, rate-limited caller can open the transport speculatively,
+  // but an invalid scope must never send context or start/charge a model session.
+  assert.equal(foreign.readyState,3);
+  for(const rejected of providers.slice(1)){assert.equal(rejected.readyState,3);assert.equal(rejected.sent.length,0);}
+  assert.equal(quotas.filter(q=>q.name==='copilot_consume_allowance').length,1);
+});
+
+test('Live startup overlaps provider transport with context and gates setup, billing and cancellation', async t => {
+  const deferred = () => { let resolve, reject; const promise = new Promise((yes,no) => {resolve=yes;reject=no;}); return {promise,resolve,reject}; };
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  for (const scenario of ['transport-first', 'context-first', 'invalid-scope', 'invalid-resume', 'quota-denied', 'stopped', 'provider-failed', 'timeout']) {
+    await t.test(scenario, async () => {
+      const inventory = deferred(), quota = deferred(), resume = deferred(), billing = deferred();
+      const providers = [], frames = [], timers = [];
+      let charges = 0;
+      class WS {
+        static OPEN=1; readyState=0; bufferedAmount=0; sent=[];
+        constructor(){providers.push(this);}
+        send(data){this.sent.push(JSON.parse(data));}
+        open(){this.readyState=1;this.onopen?.();}
+        close(){this.readyState=3;this.onclose?.();}
+        receive(data){this.onmessage({data:JSON.stringify(data)});}
+      }
+      const {attachSession} = loadTS('supabase/functions/boxbin-copilot-voice/index.ts', {
+        '../_shared/copilot-server.ts': {
+          DEFAULT_COPILOT_ENTITLEMENTS:{maxCallSeconds:120,monthlyVoiceSeconds:240},
+          COPILOT_TOKEN_COSTS:{voiceBlock30s:200},
+          inventory:()=>inventory.promise,
+          rpc:(_db,name)=>name==='copilot_take_quota'?quota.promise:(charges++,billing.promise),
+          failure:error=>new Response(JSON.stringify({code:error.code || 'COPILOT_INVALID'})),
+        },
+        '../_shared/copilot-live.ts': {
+          LiveTurnTools:class {}, liveSetup:initial=>({model:'models/test',context:initial}),
+          openResumePayload:()=>resume.promise,
+        },
+      }, {WebSocket:WS,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){}});
+      const client={readyState:1,bufferedAmount:0,send:data=>frames.push(JSON.parse(data)),close(){this.readyState=3;this.onclose?.();}};
+      attachSession(client,{actor:A,owner:A,db:{}},'test-key');
+      const starting=client.onmessage({data:JSON.stringify({type:'start',...(scenario==='invalid-resume'?{resumeToken:'bad'}:{})})});
+      await tick();
+      assert.equal(providers.length,0,'connection quota must pass before opening transport');
+      if(scenario==='quota-denied'){
+        quota.reject(Error('quota'));inventory.resolve({});await starting;await tick();
+        assert.equal(providers.length,0);assert.equal(client.readyState,3);assert.equal(charges,0);return;
+      }
+      quota.resolve({});await tick();
+      assert.equal(providers.length,1,'transport opens while inventory is still pending');
+      const provider=providers[0];
+      assert.equal(provider.sent.length,0);assert.equal(charges,0);
+      if(scenario==='context-first'||scenario==='timeout'){
+        inventory.resolve({itemsSample:['owned']});await starting;
+        assert.equal(provider.sent.length,0,'wait for transport to open');
+        if(scenario==='timeout'){timers.find(timer=>timer.ms===15000).fn();await tick();}
+        else provider.open();
+      } else {
+        provider.open();assert.equal(provider.sent.length,0,'wait for validated context');
+        if(scenario==='invalid-scope')inventory.reject(Error('scope'));
+        else if(scenario==='invalid-resume'){inventory.resolve({});resume.reject(Error('resume'));}
+        else {
+          if(scenario==='stopped')await client.onmessage({data:'{"type":"stop"}'});
+          if(scenario==='provider-failed')provider.receive({error:{code:429}});
+          if(['stopped','provider-failed'].includes(scenario))await tick();
+          inventory.resolve({itemsSample:['owned']});
+        }
+        await starting;await tick();
+      }
+      if(!['context-first','transport-first'].includes(scenario)){
+        assert.equal(client.readyState,3);assert.equal(provider.readyState,3);
+        assert.equal(provider.sent.length,0);assert.equal(charges,0);return;
+      }
+      assert.equal(provider.sent.length,1);assert.deepEqual(provider.sent[0].setup.context.itemsSample,['owned']);
+      assert.equal(charges,0,'opening transport and sending setup do not charge');
+      provider.onopen();assert.equal(provider.sent.length,1,'send setup only once');
+      provider.receive({setupComplete:{}});await tick();
+      assert.equal(charges,1);assert.equal(frames.some(f=>f.type==='ready'),false,'wait for billing validation');
+      billing.resolve({});await tick();
+      assert.equal(frames.filter(f=>f.type==='ready').length,1);
+      assert.ok(frames.find(f=>f.type==='ready').debugTiming.providerConnectMs>=0);
+      client.close();
+    });
+  }
 });
 
 test('Copilot locale defaults to English and rejects injected language instructions',()=>{
