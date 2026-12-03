@@ -166,6 +166,7 @@ export const LocationsManager = () => {
         .select("*")
         .eq("userId", effectiveUserId)
         .order(sortBy, { ascending: sortOrder === "asc" })
+        .order('id', { ascending: true })
         .range(from, to);
 
       if (error) throw error;

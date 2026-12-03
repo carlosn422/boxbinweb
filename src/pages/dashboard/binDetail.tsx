@@ -10,10 +10,10 @@ import {
 } from '@/lib/itemSales';
 import { uploadInventoryImage } from '@/services/storageService';
 import i18n from 'i18next';
-import { createInventoryRecord, updateInventoryRecord, deleteInventoryRecord, inventoryError } from '@/services/inventoryService';
+import { readInventoryRows, createInventoryRecord, updateInventoryRecord, deleteInventoryRecord, inventoryError } from '@/services/inventoryService';
 import "./bin-detail.css";
 import { ResponsiveDisclosure } from "@/components/layout/ResponsiveDisclosure";
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -268,6 +268,7 @@ const BinDetailsScreen: React.FC = () => {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isSavingItem, setIsSavingItem] = useState(false);
+  const itemUpdateLock = useRef(false);
   const [itemForSale, setItemForSale] = useState(false);
   const [itemSaleStatus, setItemSaleStatus] = useState<ItemSaleStatus>("for_sale");
   const [itemSalePrice, setItemSalePrice] = useState<string>("");
@@ -333,9 +334,7 @@ const BinDetailsScreen: React.FC = () => {
         .eq("userId", effectiveUserId)
         .maybeSingle();
 
-      if (binErr) {
-        console.error("Error querying bin data:", binErr);
-      }
+      if (binErr) throw binErr;
 
       if (!binData) {
         const { data: foreignBin } = await supabase
@@ -359,19 +358,11 @@ const BinDetailsScreen: React.FC = () => {
         return;
       }
 
+      const loadedItems = await readInventoryRows<Item>('items', effectiveUserId, {
+        binId: id, orderBy: 'createdAt', ascending: false,
+      });
       setIsUnauthorized(false);
       setBin(binData as BinDetails);
-
-      const { data: itemsData, error: itemsErr } = await supabase
-        .from("items")
-        .select("*")
-        .eq("binId", id)
-        .eq("userId", effectiveUserId)
-        .order("createdAt", { ascending: false });
-
-      if (itemsErr) throw itemsErr;
-
-      const loadedItems = (itemsData || []) as Item[];
       setItems(loadedItems);
     } catch (err) {
       console.error("Error fetching bin data:", err);
@@ -608,6 +599,7 @@ const BinDetailsScreen: React.FC = () => {
 
   // Update existing item
   const handleUpdateItem = async () => {
+    if (itemUpdateLock.current) return;
     if (!itemName.trim()) {
       toast.error(t("containers.nameRequiredToast", { defaultValue: "Please enter an item name" }));
       return;
@@ -615,6 +607,7 @@ const BinDetailsScreen: React.FC = () => {
 
     if (!currentItem) return;
 
+    itemUpdateLock.current = true;
     try {
       setIsSavingItem(true);
 
@@ -653,7 +646,7 @@ const BinDetailsScreen: React.FC = () => {
       setItems((prev) => prev.map((item) => item.id === saved.id ? saved as Item : item));
       // Only remove the previous image once the new record has been persisted.
       if ('imageUrl' in updateData && currentItem.imageUrl && updateData.imageUrl !== currentItem.imageUrl) {
-        await removeStoredImage(currentItem.imageUrl);
+        void removeStoredImage(currentItem.imageUrl);
       }
 
       resetItemForm();
@@ -663,6 +656,7 @@ const BinDetailsScreen: React.FC = () => {
       console.error("Error updating item:", error);
       toast.error(inventoryError(error, t("containers.itemUpdateErrorToast", { defaultValue: "Failed to update item" })));
     } finally {
+      itemUpdateLock.current = false;
       setIsSavingItem(false);
     }
   };
@@ -759,7 +753,7 @@ const BinDetailsScreen: React.FC = () => {
 
       await deleteInventoryRecord('bins', effectiveUserId, id);
       for (const item of items) {
-        if (item.imageUrl) await removeStoredImage(item.imageUrl);
+        if (item.imageUrl) void removeStoredImage(item.imageUrl);
       }
 
       toast.success(t("containers.binDeletedToast", { defaultValue: "Container deleted successfully" }));
@@ -2246,7 +2240,7 @@ const BinDetailsScreen: React.FC = () => {
       </Dialog>
 
       {/* 2. Edit Item Dialog */}
-      <Dialog open={isEditItemOpen} onOpenChange={setIsEditItemOpen}>
+      <Dialog open={isEditItemOpen} onOpenChange={open => { if (!itemUpdateLock.current) setIsEditItemOpen(open); }}>
         <DialogContent className="workspace-safe-dialog bin-detail-dialog max-w-md rounded-3xl border border-slate-200 shadow-2xl p-6 bg-white">
           <DialogHeader className="pb-3 border-b border-slate-100">
             <DialogTitle className="text-base font-black text-slate-900 flex items-center gap-2">
@@ -2255,13 +2249,15 @@ const BinDetailsScreen: React.FC = () => {
             </DialogTitle>
           </DialogHeader>
 
-          {renderItemFormFields(true)}
+          <fieldset disabled={isSavingItem} className="min-w-0">{renderItemFormFields(true)}</fieldset>
 
           <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100 mt-3">
             <Button
               variant="outline"
               size="sm"
+              disabled={isSavingItem}
               onClick={() => {
+                if (itemUpdateLock.current) return;
                 setIsEditItemOpen(false);
                 resetItemForm();
               }}

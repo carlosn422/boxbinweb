@@ -22,8 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { supabase } from "@/lib/supabase";
-import { updateInventoryRecord, inventoryError } from "@/services/inventoryService";
+import { readInventoryRows, updateInventoryRecord, inventoryError } from "@/services/inventoryService";
 import {
   type ItemSaleStatus,
   buildSalePayload,
@@ -106,18 +105,11 @@ export default function SalesListScreen() {
       }
       try {
         if (showLoader) setLoading(true);
-        const [{ data: binsRows, error: binsErr }, { data: itemsRows, error: itemsErr }] =
+        const [binsRows, itemsRows] =
           await Promise.all([
-            supabase.from("bins").select("id, name").eq("userId", effectiveUserId),
-            supabase
-              .from("items")
-              .select("*")
-              .eq("userId", effectiveUserId)
-              .order("createdAt", { ascending: false }),
+            readInventoryRows<BinRef>('bins', effectiveUserId, { columns: 'id, name' }),
+            readInventoryRows<SalesItem>('items', effectiveUserId, { orderBy: 'createdAt', ascending: false }),
           ]);
-
-        if (binsErr) throw binsErr;
-        if (itemsErr) throw itemsErr;
 
         const map: Record<string, BinRef> = {};
         (binsRows || []).forEach((b: any) => {

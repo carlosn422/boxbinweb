@@ -10,7 +10,8 @@ import {
   Search,
   Check,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { readInventoryRows } from "@/services/inventoryService";
+import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -65,16 +66,13 @@ export const AddBinModal: React.FC<AddBinModalProps> = ({
     if (!userId) return;
     setIsLoadingLocations(true);
     try {
-      const { data, error } = await supabase
-        .from("locations")
-        .select("id, name, address")
-        .eq("userId", userId)
-        .order("name", { ascending: true });
-
-      if (error) throw error;
-      setLocationOptions(data || []);
+      const data = await readInventoryRows<LocationTest>('locations', userId, {
+        columns: 'id, name, address', orderBy: 'name',
+      });
+      setLocationOptions(data);
     } catch (error) {
       console.error("Error fetching locations:", error);
+      toast.error(t('locations.loadError'));
     } finally {
       setIsLoadingLocations(false);
     }
