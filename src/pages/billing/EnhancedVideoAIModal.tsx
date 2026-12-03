@@ -181,7 +181,10 @@ const EnhancedVideoAIModal: React.FC<EnhancedVideoAIModalProps> = ({
         }
       );
 
-      const estimateJson = await response.json();
+      const estimateJson = await response.json().catch(() => ({}));
+      if (!response.ok && estimateJson?.required_tokens == null && estimateJson?.available_tokens == null) {
+        throw new Error(estimateJson?.error || estimateJson?.message || `HTTP ${response.status}`);
+      }
       setEstimateData(estimateJson);
     } catch (err: any) {
       console.error("Error estimating video tokens:", err);
@@ -235,7 +238,8 @@ const EnhancedVideoAIModal: React.FC<EnhancedVideoAIModalProps> = ({
 
   // Video processing polling effect
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
+    let consecutiveErrors = 0;
     if (isPolling && processingId) {
       interval = setInterval(async () => {
         try {
@@ -251,9 +255,13 @@ const EnhancedVideoAIModal: React.FC<EnhancedVideoAIModalProps> = ({
               },
             }
           );
-          const statusData = await res.json();
+          const statusData = await res.json().catch(() => ({}));
+          if (!res.ok || statusData?.success === false) {
+            throw new Error(statusData?.error || statusData?.message || `HTTP ${res.status}`);
+          }
+          consecutiveErrors = 0;
           if (statusData.success && statusData.data?.status === "completed") {
-            setDetectedItems(statusData.data.result.items || []);
+            setDetectedItems(statusData.data.result?.items || []);
             setShowResults(true);
             setIsUploading(false);
             setIsPolling(false);
@@ -262,10 +270,19 @@ const EnhancedVideoAIModal: React.FC<EnhancedVideoAIModalProps> = ({
           } else if (statusData.data?.status === "failed") {
             setIsUploading(false);
             setIsPolling(false);
-            toast.error(t("aiModals.videoFailedToast", { defaultValue: "Video processing failed" }));
+            const reason = typeof statusData.data?.error_details === "string" && statusData.data.error_details.trim()
+              ? statusData.data.error_details
+              : statusData.data?.status_message;
+            toast.error(reason || t("aiModals.videoFailedToast", { defaultValue: "Video processing failed" }));
           }
-        } catch (err) {
+        } catch (err: any) {
           console.error("Error polling video status:", err);
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 3) {
+            setIsUploading(false);
+            setIsPolling(false);
+            toast.error(err?.message || t("aiModals.videoFailedToast", { defaultValue: "Video processing failed" }));
+          }
         }
       }, 5000);
     }
@@ -300,8 +317,8 @@ const EnhancedVideoAIModal: React.FC<EnhancedVideoAIModalProps> = ({
         value: salePayload.sale_price ? Number(salePayload.sale_price) : estVal,
         ...salePayload,
         tags: item.tags || [],
-        confidence: item.confidence,
-        timestamp: item.timestamp_seconds,
+        confidence: Number.isFinite(Number(item.confidence)) ? Number(item.confidence) : null,
+        timestamp: Number.isFinite(Number(item.timestamp_seconds)) ? Number(item.timestamp_seconds) : null,
         createdAt: new Date().toISOString(),
         binId: itemId,
         userId: effectiveUserId,

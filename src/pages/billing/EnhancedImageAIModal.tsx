@@ -210,11 +210,29 @@ const EnhancedImagesAIModal: React.FC<EnhancedImagesAIModalProps> = ({
         },
       });
 
+      const result = await response.json().catch(() => null);
+
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        if (
+          response.status === 400 &&
+          result?.success === false &&
+          typeof result?.error === "string" &&
+          result.error.toLowerCase().includes("token")
+        ) {
+          setEstimateData({
+            success: false,
+            available_tokens: Number(result.available_tokens ?? 0),
+            user_tokens: Number(result.available_tokens ?? 0),
+            required_tokens: Number(result.required_tokens ?? 0),
+            MY_TOTAL_TOKENS: Number(result.required_tokens ?? 0),
+            MY_TOTAL_COST: 0,
+            tokens_remaining_after: 0,
+          });
+          return;
+        }
+        throw new Error(result?.error || result?.message || `HTTP error! status: ${response.status}`);
       }
 
-      const result = await response.json();
       setEstimateData(result);
     } catch (error: any) {
       console.error("Error estimating image tokens:", error);
@@ -251,13 +269,13 @@ const EnhancedImagesAIModal: React.FC<EnhancedImagesAIModalProps> = ({
         },
       });
 
-      const result = await response.json();
-      if (result.success) {
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.success) {
         setDetectedItems(result?.data?.items || []);
         setShowResults(true);
         void checkUserTokens();
       } else {
-        throw new Error(result.error || "Failed to process images");
+        throw new Error(result?.error || result?.message || `HTTP error! status: ${response.status}`);
       }
     } catch (error: any) {
       console.error("Error processing images:", error);
@@ -297,7 +315,10 @@ const EnhancedImagesAIModal: React.FC<EnhancedImagesAIModalProps> = ({
         market_research: readMarketResearch(item.market_research),
         ...salePayload,
         tags: item.tags || [],
-        confidence: item.confidence,
+        confidence:
+          typeof item.confidence === "number" && Number.isFinite(item.confidence)
+            ? item.confidence
+            : null,
         createdAt: new Date().toISOString(),
         binId: itemId,
         userId: effectiveUserId,
