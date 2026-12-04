@@ -1,3 +1,4 @@
+import { isReactNativeWebView } from '@/lib/nativeApp';
 // routes/index.tsx - ACTUALIZADO
 import { useAuth } from "@/context/AuthContext";
 import LoginPage from "@/pages/auth/login";
@@ -49,6 +50,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   }, [currentUser]);
 
   if (loading || subscriptionLoading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>
@@ -90,6 +92,7 @@ const ProtectedRouteLayout = ({ children }: { children: React.ReactNode }) => {
   }, [currentUser]);
 
   if (loading || subscriptionLoading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>
@@ -112,6 +115,7 @@ const ProtectedAuthRouteLayout = ({ children }: { children: React.ReactNode }) =
   const { currentUser, loading } = useAuth();
 
   if (loading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>
@@ -136,6 +140,7 @@ const RedirectIfAuthenticated = ({
   const location = useLocation();
 
   if (loading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>
@@ -158,6 +163,7 @@ const RedirectIfAuthenticated = ({
 const HowItWorksRoute = () => {
   const { currentUser, loading } = useAuth();
   if (loading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div>

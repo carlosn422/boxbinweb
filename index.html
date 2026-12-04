@@ -24,8 +24,13 @@
     <title>BoxBin</title>
   </head>
   <body style="margin: 0; background: #FDF8EE">
-    <div id="root"><div style="position: fixed; inset: 0; display: grid; place-items: center; background: #FDF8EE" role="status" aria-label="BoxBin"><img src="/favicon.svg?v=3" width="80" height="80" alt="BoxBin" /></div></div>
+    <div id="root"><div id="boxbin-bootstrap" style="position: fixed; inset: 0; display: grid; place-items: center; background: #FDF8EE" role="status" aria-label="BoxBin"><img src="/favicon.svg?v=3" width="80" height="80" alt="BoxBin" /></div></div>
     <noscript><p style="position: fixed; inset: auto 16px 24px; text-align: center">Activa JavaScript para usar BoxBin. Enable JavaScript to use BoxBin.</p></noscript>
+    <script>
+      if (typeof window.ReactNativeWebView?.postMessage === 'function') {
+        document.getElementById('boxbin-bootstrap').remove();
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

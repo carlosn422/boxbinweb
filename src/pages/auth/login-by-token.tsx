@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 import { ShieldCheck, Lock, AlertCircle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isReactNativeWebView } from '@/lib/nativeApp';
 
 const LoginByToken = () => {
   const [searchParams] = useSearchParams();
@@ -74,7 +75,9 @@ const LoginByToken = () => {
         }
 
         const destination = url || "/home";
-        setTimeout(() => {
+        if (isReactNativeWebView()) {
+          if (isMounted) navigate(destination, { replace: true });
+        } else setTimeout(() => {
           navigate(destination, { replace: true });
         }, 300);
       } catch (e: any) {
@@ -96,6 +99,9 @@ const LoginByToken = () => {
       isMounted = false;
     };
   }, [navigate, searchParams]);
+
+  // Native navigation remains available while the session is exchanged.
+  if (isReactNativeWebView() && !errorState) return null;
 
   return (
     <div className="min-h-screen w-full bg-slate-50 flex flex-col justify-between items-center font-sans p-6 selection:bg-brand-100 selection:text-brand-900">

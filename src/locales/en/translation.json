@@ -1,4 +1,8 @@
 {
+  "nativePortal": {
+    "back": "Back",
+    "backToApp": "Back to the app"
+  },
   "brand": {
     "slogan": "Store it. Scan it. Find it."
   },

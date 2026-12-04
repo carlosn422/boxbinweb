@@ -1,3 +1,4 @@
+import { isReactNativeWebView } from '@/lib/nativeApp';
 import { activateFreePlan } from '@/lib/stripe';
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -22,7 +23,6 @@ import {
   CreditCard,
   AlertTriangle,
   Loader2,
-  ChevronLeft,
   LogOut,
   Lock,
   CheckCircle,
@@ -179,6 +179,7 @@ export default function BillingPage() {
 
   // Account initial loading state
   if (loading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50/50">
         <div className="text-center space-y-3">
@@ -196,8 +197,8 @@ export default function BillingPage() {
 
   return (
     <div className="min-h-screen min-w-0 break-words bg-slate-50/50 selection:bg-brand-100 selection:text-brand-900 pb-16 font-sans">
-      {/* Main Top Header Bar */}
-      <header className="bg-white border-b border-slate-200/80 sticky top-0 z-10 backdrop-blur-sm bg-white/95">
+      {/* The app supplies its own close control; keep this header in browsers only. */}
+      {!isReactNative && <header className="bg-white border-b border-slate-200/80 sticky top-0 z-10 backdrop-blur-sm bg-white/95">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <BoxBinBrand className="h-8 w-auto" />
@@ -218,34 +219,18 @@ export default function BillingPage() {
               {t("subscription.tokensStore")}
             </Button>
 
-            {isReactNative ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  (window as any).ReactNativeWebView.postMessage(
-                    JSON.stringify({ type: "SUBSCRIPTION_SUCCESS" })
-                  );
-                }}
-                className="min-h-10 h-auto whitespace-normal py-2 text-xs font-medium border-slate-200 text-slate-700"
-              >
-                <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                {t("subscription.back")}
-              </Button>
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleLogout}
-                className="min-h-10 h-auto whitespace-normal py-2 text-xs font-medium text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5 mr-1.5" />
-                {t("subscription.logout")}
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleLogout}
+              className="min-h-10 h-auto whitespace-normal py-2 text-xs font-medium text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5 mr-1.5" />
+              {t("subscription.logout")}
+            </Button>
           </div>
         </div>
-      </header>
+      </header>}
 
       {/* Main Container */}
       <div className="container mx-auto px-4 sm:px-6 py-6 max-w-5xl space-y-5">

@@ -1,3 +1,4 @@
+import { isReactNativeWebView } from '@/lib/nativeApp';
 import { readTokenBalance } from '@/services/recordService';
 import { claimFreeTokens } from '@/lib/stripe';
 import { toast } from 'sonner';
@@ -21,7 +22,6 @@ import {
   MessageSquare,
   Camera,
   Image as ImageIcon,
-  ChevronLeft,
   ShieldCheck,
   AlertCircle,
   Loader2,
@@ -115,6 +115,7 @@ export default function TokensPurchasePage() {
   }, [fetchTokenPackages]);
 
   if (loading) {
+    if (isReactNativeWebView()) return null;
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50/50">
         <div className="text-center space-y-3">
@@ -133,30 +134,6 @@ export default function TokensPurchasePage() {
 
   return (
     <div className="min-h-screen bg-slate-50/50 selection:bg-brand-100 selection:text-brand-900 pb-12 font-sans">
-      {/* Mobile WebView Back Bar */}
-      {isReactNative && (
-        <div className="bg-white border-b border-slate-200 px-4 py-2 sticky top-0 z-20">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                (window as any).ReactNativeWebView.postMessage(
-                  JSON.stringify({ type: "SUBSCRIPTION_SUCCESS" })
-                );
-              }}
-              className="h-8 text-xs font-medium text-slate-700"
-            >
-              <ChevronLeft className="w-4 h-4 mr-1" />
-              {t("tokens.back") || "Back"}
-            </Button>
-            <span className="text-xs font-semibold text-slate-700">
-              {t("tokens.storeTitle", { defaultValue: "AI Tokens Store" })}
-            </span>
-          </div>
-        </div>
-      )}
-
       <div className="container mx-auto px-4 sm:px-6 py-5 max-w-6xl space-y-5">
         {/* Top Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -194,7 +171,7 @@ export default function TokensPurchasePage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate("/subscription")}
+              onClick={() => navigate(isReactNative ? "/subscriptions" : "/subscription")}
               className="h-8 text-xs font-medium border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-2xs"
             >
               {t("tokens.subscriptionAndPlan", { defaultValue: "Subscription & Plan" })}

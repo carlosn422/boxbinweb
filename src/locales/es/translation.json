@@ -1,4 +1,8 @@
 {
+  "nativePortal": {
+    "back": "Volver",
+    "backToApp": "Volver a la app"
+  },
   "brand": {
     "slogan": "Guárdalo. Escanéalo. Encuéntralo."
   },
