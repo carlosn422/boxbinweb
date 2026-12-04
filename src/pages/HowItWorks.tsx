@@ -25,7 +25,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { LanguageSelector } from "@/components/layout/LanguageSelector";
 import { AppDownloadBanner } from "@/components/layout/AppDownloadBanner";
-import LogoIcon from "@/assets/logo.png";
+import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 
 /* ---------- Small building blocks that mirror the app's "How it works" cards ---------- */
 
@@ -314,7 +314,7 @@ export default function HowItWorksPage({ embedded = false }: { embedded?: boolea
             {t("webHowItWorks.back", { defaultValue: "Back" })}
           </button>
           {!embedded && (
-            <img src={LogoIcon} alt="BoxBin.io" className="h-8 w-auto object-contain hidden sm:block" />
+            <BoxBinBrand className="h-8 w-auto hidden sm:inline-flex" />
           )}
           <LanguageSelector className="h-9 px-3 bg-white border border-slate-200 rounded-full text-xs font-bold text-slate-700" />
         </div>

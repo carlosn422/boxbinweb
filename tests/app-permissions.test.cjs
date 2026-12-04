@@ -21,17 +21,17 @@ function fixture({ state = 'prompt', denied = false, storage = new Map(), unsupp
 
 test('Concurrent startup configuration prompts once and immediately releases the microphone', async () => {
   const f = fixture();
-  assert.equal(f.service.needsPermissionSetup(), true);
+  assert.equal(await f.service.needsPermissionSetup(), true);
   assert.deepEqual(await Promise.all([f.service.requestStartupPermissions(), f.service.requestStartupPermissions()]), [true, true]);
   assert.equal(f.requests(), 1); assert.equal(f.stopped(), 1);
-  assert.equal(f.service.needsPermissionSetup(), false);
+  assert.equal(await f.service.needsPermissionSetup(), false);
   await f.service.requireMicrophonePermission();
 });
 test('Denial is remembered after reload; feature access never re-requests', async () => {
   const first = fixture({ denied: true });
   assert.equal(await first.service.requestStartupPermissions(), false);
   const next = fixture({ storage: first.storage });
-  assert.equal(next.service.needsPermissionSetup(), false);
+  assert.equal(await next.service.needsPermissionSetup(), false);
   assert.equal(await next.service.requestStartupPermissions(), false);
   await assert.rejects(next.service.requireMicrophonePermission(), /micPermissionSettings/);
   assert.equal(next.requests(), 0);
@@ -43,10 +43,26 @@ test('Revoked permission blocks recording despite saved setup and previous grant
 });
 test('Already granted permission needs no recording in setup; skipping persists', async () => {
   const f = fixture({ state: 'granted' });
+  assert.equal(await f.service.needsPermissionSetup(), false);
+  assert.equal(f.storage.get('boxbin.web.permissions.setup.v1'), 'done');
   assert.equal(await f.service.requestStartupPermissions(), true); assert.equal(f.requests(), 0);
   const skipped = fixture(); skipped.service.finishPermissionSetup();
-  assert.equal(fixture({ storage: skipped.storage }).service.needsPermissionSetup(), false);
+  assert.equal(await fixture({ storage: skipped.storage }).service.needsPermissionSetup(), false);
   await assert.rejects(skipped.service.requireMicrophonePermission());
+});
+test('Granted permission is detected even when setup preferences were cleared', async () => {
+  const f = fixture({ state: 'granted' });
+  assert.equal(await f.service.needsPermissionSetup(), false);
+  const reloaded = fixture({ state: 'granted', storage: new Map() });
+  assert.equal(await reloaded.service.needsPermissionSetup(), false);
+  assert.equal(reloaded.requests(), 0);
+});
+test('Denied and unsupported states are not mistaken for a grant', async () => {
+  for (const options of [{ state: 'denied' }, { unsupported: true }]) {
+    const f = fixture(options);
+    assert.equal(await f.service.needsPermissionSetup(), true);
+    assert.equal(f.requests(), 0);
+  }
 });
 test('Unsupported permission queries never trust a persisted grant after reload', async () => {
   const f = fixture({ unsupported: true });

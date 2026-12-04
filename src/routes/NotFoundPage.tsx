@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import LogoIcon from "@/assets/logo.png";
+import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 
 const NotFoundPage = () => {
   const navigate = useNavigate();
@@ -30,11 +30,7 @@ const NotFoundPage = () => {
           onClick={() => navigate("/home")}
           className="flex items-center space-x-3 cursor-pointer group"
         >
-          <img
-            src={LogoIcon}
-            alt="BoxBin.io"
-            className="h-10 w-auto object-contain group-hover:scale-105 transition-transform"
-          />
+          <BoxBinBrand className="h-10 w-auto  group-hover:scale-105 transition-transform" />
         </div>
 
         <Button

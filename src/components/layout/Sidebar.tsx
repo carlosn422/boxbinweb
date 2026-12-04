@@ -8,8 +8,7 @@ import { cn } from "@/lib/utils";
 import { copilotText as ct } from "@/lib/copilotI18n";
 import { openBinCopilot } from "@/services/boxbinCopilotService";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import LogoFull from "@/assets/logo-full.png";
-import LogoIcon from "@/assets/logo-icon.png";
+import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 import { LanguageSelector } from "./LanguageSelector";
 import { Mic, Home, QrCode, MapPin, Users, CreditCard, Sparkles, Download, LogOut, ChevronLeft, ChevronRight, MoreHorizontal, Bot, ShoppingBag, BookOpen } from "lucide-react";
 
@@ -118,11 +117,7 @@ export function Sidebar({ className }: SidebarProps) {
   };
   const brand = (compact = false) => (
     <button className="boxbin-brand" onClick={() => goTo("/home")} aria-label="BoxBin.io">
-      {compact ? (
-        <img className="boxbin-brand-logo" src={LogoIcon} alt="BoxBin" />
-      ) : (
-        <img className="boxbin-brand-full" src={LogoFull} alt="BoxBin.io" />
-      )}
+      <BoxBinBrand compact={compact} />
     </button>
   );
   const navigation = (compact: boolean) => (

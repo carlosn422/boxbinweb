@@ -1,4 +1,7 @@
 {
+  "brand": {
+    "slogan": "Store it. Scan it. Find it."
+  },
   "workspaceDesign": {
     "details": "Details",
     "tools": "Tools",
@@ -1259,6 +1262,7 @@
     "browser": "Permissions are saved in this browser. If you block them or they expire, enable them in the site permissions in your address bar.",
     "privacy": "Privacy",
     "terms": "Terms and conditions",
+    "checking": "Checking microphone permission…",
     "configure": "Set up microphone",
     "configuring": "Setting up…",
     "skip": "Continue without granting",

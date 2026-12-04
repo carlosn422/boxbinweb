@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { loginWithGoogle, loginWithApple } from "@/lib/supabase";
-import LogoIcon from "@/assets/logo.png";
+import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -94,11 +94,7 @@ const LoginPage = () => {
           rel="noopener noreferrer"
           className="flex items-center group transition-transform hover:opacity-95"
         >
-          <img
-            src={LogoIcon}
-            alt="BoxBin.io"
-            className="h-10 sm:h-12 w-auto object-contain"
-          />
+          <BoxBinBrand className="h-10 sm:h-12 w-auto" />
         </a>
 
         <div className="flex items-center space-x-3">
@@ -109,7 +105,7 @@ const LoginPage = () => {
             <BookOpen className="w-3.5 h-3.5 text-brand-600" />
             {t("webHowItWorks.menuTitle", { defaultValue: "How it works" })}
           </Link>
-          <LanguageSelector className="h-9 px-3 bg-white border border-slate-200/90 shadow-2xs hover:bg-slate-50 rounded-lg text-xs font-medium text-slate-700" />
+          <LanguageSelector className="h-9 w-auto px-3 bg-white border border-slate-200/90 shadow-2xs hover:bg-slate-50 rounded-lg text-xs font-medium text-slate-700" />
         </div>
       </header>
 
@@ -168,11 +164,7 @@ const LoginPage = () => {
                 {/* Header with centered clean logo badge */}
                 <div className="flex flex-col items-center text-center mb-6">
                   <div className="h-12 w-auto flex items-center justify-center mb-3">
-                    <img
-                      src={LogoIcon}
-                      alt="BoxBin.io"
-                      className="h-11 w-auto object-contain"
-                    />
+                    <BoxBinBrand className="h-11 w-auto" />
                   </div>
                   <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
                     {t("auth.welcome") || "Welcome back"}

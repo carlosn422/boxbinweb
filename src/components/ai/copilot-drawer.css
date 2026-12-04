@@ -128,7 +128,7 @@
   .copilot-turn-user { max-width: 86%; }
   .copilot-message-user { padding: 10px 13px; }
   .copilot-message-assistant { padding: 13px 14px; }
-  .copilot-welcome-icon { display: none; }
+  .copilot-welcome-icon, .copilot-welcome-brand { display: none; }
   .copilot-welcome h3 { font-size: 22px; }
   .copilot-welcome-subtitle { margin: 7px 0 8px; font-size: 12px; }
   .copilot-about { margin-bottom: 10px; }

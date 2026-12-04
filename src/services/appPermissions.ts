@@ -9,7 +9,15 @@ let pending: Promise<boolean> | null = null;
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string) => { try { localStorage.setItem(key, 'done'); } catch { /* Private browsing: keep the in-memory decision. */ } };
 
-export function needsPermissionSetup() { return !setupDone && read(SETUP_KEY) !== 'done'; }
+export async function needsPermissionSetup(): Promise<boolean> {
+  if (setupDone || read(SETUP_KEY) === 'done') return false;
+  // Existing users may have granted access before this setup screen existed.
+  if (await microphonePermission() === 'granted') {
+    finishPermissionSetup();
+    return false;
+  }
+  return !setupDone && read(SETUP_KEY) !== 'done';
+}
 export function finishPermissionSetup() { setupDone = true; write(SETUP_KEY); }
 export function openPermissionSettings() { window.dispatchEvent(new Event('boxbin:permissions')); }
 

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase, formatSupabaseUser, syncUserProfile } from "@/lib/supabase";
 import { useAuth } from "@/context/AuthContext";
 import { useTranslation } from "react-i18next";
-import LogoIcon from "@/assets/logo.png";
+import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 import { ShieldCheck, Lock, AlertCircle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -102,11 +102,7 @@ const LoginByToken = () => {
       {/* Header */}
       <div className="w-full max-w-5xl py-4 flex items-center justify-center">
         <a href="/" className="flex items-center group transition-transform hover:opacity-95">
-          <img
-            src={LogoIcon}
-            alt="BoxBin.io"
-            className="h-10 sm:h-12 w-auto object-contain"
-          />
+          <BoxBinBrand className="h-10 sm:h-12 w-auto" />
         </a>
       </div>
 

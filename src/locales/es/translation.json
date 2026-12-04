@@ -1,4 +1,7 @@
 {
+  "brand": {
+    "slogan": "Guárdalo. Escanéalo. Encuéntralo."
+  },
   "workspaceDesign": {
     "details": "Detalles",
     "tools": "Herramientas",
@@ -1259,6 +1262,7 @@
     "browser": "Los permisos se guardan en este navegador. Si los bloqueas o el navegador los caduca, habilítalos desde los permisos del sitio en la barra de direcciones.",
     "privacy": "Privacidad",
     "terms": "Términos y condiciones",
+    "checking": "Comprobando el permiso del micrófono…",
     "configure": "Configurar micrófono",
     "configuring": "Configurando…",
     "skip": "Continuar sin conceder",

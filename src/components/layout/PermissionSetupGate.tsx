@@ -7,17 +7,52 @@ import { finishPermissionSetup, microphonePermission, needsPermissionSetup, requ
 
 export function PermissionSetupGate({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const [initial, setInitial] = useState(needsPermissionSetup);
-  const [open, setOpen] = useState(initial);
+  const [initial, setInitial] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState('checking');
   const requesting = useRef(false);
+  const manual = useRef(false);
   useEffect(() => {
-    const show = () => { setOpen(true); setStatus(''); };
+    let live = true;
+    void needsPermissionSetup().then(needed => {
+      if (!live) return;
+      setInitial(needed);
+      setOpen(needed);
+    });
+    const show = () => { manual.current = true; setOpen(true); setStatus('checking'); };
     window.addEventListener('boxbin:permissions', show);
-    return () => window.removeEventListener('boxbin:permissions', show);
+    return () => { live = false; window.removeEventListener('boxbin:permissions', show); };
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    let detach: (() => void) | undefined;
+    const apply = (state: PermissionState | 'unknown') => {
+      if (!live) return;
+      if (state === 'granted') {
+        finishPermissionSetup();
+        if (!manual.current) { setInitial(false); setOpen(false); }
+      }
+      setStatus(state === 'granted' ? 'granted' : state === 'denied' ? 'settings' : '');
+    };
+    const check = () => { void microphonePermission().then(apply); };
+    // Reflect changes made in the address bar without asking for the mic again.
+    void (async () => {
+      try {
+        const permission = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+        if (!live) return;
+        apply(permission.state);
+        const changed = () => apply(permission.state);
+        permission.addEventListener('change', changed);
+        detach = () => permission.removeEventListener('change', changed);
+      } catch { apply('unknown'); }
+    })();
+    window.addEventListener('focus', check);
+    return () => { live = false; detach?.(); window.removeEventListener('focus', check); };
+  }, [open]);
   const close = () => {
+    manual.current = false;
     finishPermissionSetup(); setInitial(false); setOpen(false);
   };
   const configure = async () => {
@@ -29,7 +64,8 @@ export function PermissionSetupGate({ children }: { children: ReactNode }) {
     } finally { requesting.current = false; setBusy(false); }
   };
   return <>
-    {!initial && children}
+    {initial === false && children}
+    {initial === null && <div role="status" className="flex min-h-screen items-center justify-center">{t('messages.loading')}</div>}
     <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
       <DialogContent closeLabel={t('permissions.close')} className="max-h-[90dvh] overflow-y-auto rounded-2xl bg-white text-slate-900 sm:max-w-lg" onInteractOutside={e => e.preventDefault()}>
         <ShieldCheck className="size-9 text-brand-600" />
