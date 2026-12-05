@@ -1316,6 +1316,15 @@
     "close": "Cerrar configuración"
   },
   "billingLegal": {
+    "title": "Términos y privacidad",
+    "terms": "Términos de BoxBin",
+    "privacyDescription": "Cómo BoxBin utiliza y protege tu información.",
+    "termsDescription": "Condiciones de uso y compra de los servicios de BoxBin.",
+    "iosEulaDescription": "Licencia estándar de Apple para la app de iOS.",
+    "nativeHint": "Lee el documento y pulsa Listo para volver aquí. Tu checkout permanece abierto.",
+    "browserHint": "Los documentos se abren en otra pestaña. Tu selección y formulario de pago permanecen aquí.",
+    "failed": "No pudimos abrir el documento. Inténtalo de nuevo.",
+    "updateRequired": "Actualiza BoxBin para leer estos documentos sin salir del checkout. También puedes visitar boxbin.io en tu navegador.",
     "iosEula": "Términos de uso de iOS (EULA)",
     "privacy": "Política de privacidad"
   },

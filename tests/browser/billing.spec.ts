@@ -549,6 +549,62 @@ test('external checkout retains its selected product through login and the exist
   await expect(page.getByRole('heading', { name: 'Starter' })).toBeVisible();
 });
 
+for (const width of [390, 1280]) {
+  test(`legal documents preserve checkout and entered data in a separate tab (${width}px)`, async ({ page, context }, info) => {
+    const state = await billingPage(page, null);
+    state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: 'Tokens' } }];
+    await context.route('https://boxbin.io/privacy-policy/', route => route.fulfill({ contentType: 'text/html', body: '<h1>Privacy document</h1>' }));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/app-checkout?kind=tokens&price=price_tokens&account=${owner}`);
+    await page.locator('#nameOnCard').fill('Test Buyer');
+    const legal = page.locator('[data-billing-legal]');
+    await expect(legal.getByRole('link')).toHaveCount(0); // Collapsed links are not exposed to assistive navigation.
+    await legal.locator('summary').click();
+    await expect(legal.getByText(en.billingLegal.browserHint)).toBeVisible();
+    await expect(legal.getByRole('link', { name: new RegExp(en.billingLegal.iosEula.replace(/[()]/g, '\\$&')) })).toHaveAttribute('href', 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/');
+    await page.screenshot({ path: info.outputPath('legal-documents.png'), fullPage: true });
+    const popupPromise = page.waitForEvent('popup');
+    await legal.getByRole('link', { name: new RegExp(en.billingLegal.privacy) }).click();
+    const popup = await popupPromise;
+    await expect(popup.getByRole('heading')).toHaveText('Privacy document');
+    expect(await popup.evaluate(() => window.opener)).toBeNull();
+    await popup.close();
+    await expect(page).toHaveURL(/app-checkout\?kind=tokens/);
+    await expect(page.locator('#nameOnCard')).toHaveValue('Test Buyer');
+    await expect(page.getByLabel('Test card')).toBeVisible();
+    expect(state.operations).not.toContain('create_token_payment');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+test('legal reader requests preserve iOS checkout and report reader errors without navigation', async ({ page }) => {
+  const state = await billingPage(page, null);
+  await page.addInitScript(() => {
+    const w = window as any; w.__legalRequests = [];
+    w.__BOXBIN_EXTERNAL_CHECKOUT__ = true; w.__BOXBIN_LEGAL_READER__ = true;
+    w.ReactNativeWebView = { postMessage(message: string) {
+      const request = JSON.parse(message);
+      if (request.type === 'OPEN_LEGAL_DOCUMENT') {
+        w.__legalRequests.push(request);
+        window.dispatchEvent(new CustomEvent('boxbin:legal-document-result', { detail: { requestId: request.requestId, status: 'error' } }));
+      }
+    } };
+  });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  const legal = page.locator('[data-billing-legal]');
+  await legal.locator('summary').click();
+  await legal.getByRole('link', { name: new RegExp(en.billingLegal.privacy) }).click();
+  await expect(legal.getByRole('alert')).toHaveText(en.billingLegal.failed);
+  await expect(page).toHaveURL(/\/billing$/);
+  await expect(page.getByRole('button', { name: en.externalCheckout.continue })).toBeVisible();
+  const requests = await page.evaluate(() => (window as any).__legalRequests);
+  expect(requests).toHaveLength(1);
+  expect(Object.keys(requests[0]).sort()).toEqual(['document', 'requestId', 'type']);
+  expect(requests[0].document).toBe('privacy');
+  expect(state.operations).not.toContain('create_subscription');
+});
+
 test('external token checkout returns only after server credit, preserving one payment across retry', async ({ page }, info) => {
   const state = await billingPage(page, null); state.creditFailure = true;
   state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: 'Tokens' } }];
