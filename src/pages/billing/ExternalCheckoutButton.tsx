@@ -13,7 +13,14 @@ export default function ExternalCheckoutButton({ kind, priceId }: { kind: Extern
     if (busy.current || !currentUser) return;
     busy.current = true; setOpening(true); setError('');
     try { await openExternalCheckout(kind, currentUser.id, priceId); }
-    catch (error) { setError((error as Error).message === 'EXTERNAL_CHECKOUT_UPDATE_REQUIRED' ? 'externalCheckout.updateRequired' : 'externalCheckout.failed'); }
+    catch (error) {
+      const messages: Record<string, string> = {
+        EXTERNAL_CHECKOUT_UPDATE_REQUIRED: 'externalCheckout.updateRequired',
+        BILLING_PAYMENTS_RESTRICTED: 'externalCheckout.paymentsRestricted',
+        BILLING_RESTRICTIONS_UNAVAILABLE: 'externalCheckout.restrictionsUnavailable',
+      };
+      setError(messages[(error as Error).message] || 'externalCheckout.failed');
+    }
     finally { busy.current = false; setOpening(false); }
   };
   return <div className="space-y-4" data-external-checkout>

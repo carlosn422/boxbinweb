@@ -48,7 +48,9 @@ export function openExternalCheckout(kind: ExternalCheckoutKind, account: string
       const result = (event as CustomEvent).detail;
       if (result?.requestId !== requestId) return;
       cleanup();
-      if (result.status === 'opened') resolve(); else reject(new Error('EXTERNAL_CHECKOUT_FAILED'));
+      if (result.status === 'opened') resolve();
+      else reject(new Error(['BILLING_PAYMENTS_RESTRICTED', 'BILLING_RESTRICTIONS_UNAVAILABLE'].includes(result.code)
+        ? result.code : 'EXTERNAL_CHECKOUT_FAILED'));
     };
     const timer = window.setTimeout(() => { cleanup(); reject(new Error('EXTERNAL_CHECKOUT_FAILED')); }, 15000);
     window.addEventListener('boxbin:external-checkout-result', listener);

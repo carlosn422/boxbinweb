@@ -1316,6 +1316,8 @@
     "close": "Close settings"
   },
   "externalCheckout": {
+    "paymentsRestricted": "Purchases are disabled on this device. Check the purchase restrictions in Screen Time.",
+    "restrictionsUnavailable": "We could not check this device's purchase permissions. Try again or update BoxBin.",
     "title": "BoxBin checkout",
     "description": "Continue in Safari to pay with a card or Apple Pay. You can then return to BoxBin.",
     "continue": "Continue in Safari",

@@ -462,6 +462,29 @@ test('native checkout forwards explicit save consent instead of opening before t
   await expect.poll(() => page.evaluate(() => (window as any).__nativeMessages.find((message: any) => message.type === 'NATIVE_CHECKOUT_REQUEST')?.savePaymentMethod)).toBe(true);
 });
 
+for (const code of ['BILLING_PAYMENTS_RESTRICTED', 'BILLING_RESTRICTIONS_UNAVAILABLE'] as const) {
+  test(`iOS explains ${code} without falling back to an embedded charge`, async ({ page }) => {
+    const state = await billingPage(page, null);
+    await page.addInitScript(code => {
+      const w = window as any;
+      w.__BOXBIN_EXTERNAL_CHECKOUT__ = true;
+      w.ReactNativeWebView = { postMessage: (message: string) => {
+        const request = JSON.parse(message);
+        if (request.type === 'EXTERNAL_CHECKOUT_REQUEST') window.dispatchEvent(new CustomEvent('boxbin:external-checkout-result', {
+          detail: { requestId: request.requestId, status: 'error', code },
+        }));
+      } };
+    }, code);
+    await page.goto('/billing');
+    await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+    await page.getByRole('button', { name: en.externalCheckout.continue, exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(code === 'BILLING_PAYMENTS_RESTRICTED' ? en.externalCheckout.paymentsRestricted : en.externalCheckout.restrictionsUnavailable);
+    await expect(page.getByRole('button', { name: en.externalCheckout.continue, exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Test card')).toHaveCount(0);
+    expect(state.operations).not.toContain('create_subscription');
+  });
+}
+
 for (const kind of ['subscription', 'tokens'] as const) {
   test(`iOS ${kind} selects in WebView but opens external checkout without collecting or charging a card`, async ({ page }) => {
     const state = await billingPage(page, null);
