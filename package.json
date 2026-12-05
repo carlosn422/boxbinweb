@@ -14,7 +14,7 @@
     "test:inventory:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/inventory.spec.ts",
     "test:records": "node --test tests/records.test.cjs",
     "test:records:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/records.spec.ts",
-    "test:billing": "node --test tests/billing.test.cjs tests/billing-recovery.test.cjs",
+    "test:billing": "node --test tests/billing.test.cjs tests/billing-recovery.test.cjs tests/native-billing.test.cjs tests/wallet-agreement.test.cjs tests/saved-payments.test.cjs",
     "test:market": "node --test tests/market-research.test.cjs",
     "test:market:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/market-research.spec.ts",
     "test:processing": "node --test tests/processing.test.cjs",

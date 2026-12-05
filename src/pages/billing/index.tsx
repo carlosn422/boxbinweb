@@ -1,3 +1,5 @@
+import BillingPaywall from './BillingPaywall';
+import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
 import { isReactNativeWebView } from '@/lib/nativeApp';
 import { activateFreePlan } from '@/lib/stripe';
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -58,13 +60,14 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true);
   const [isLoadingPlans, setIsLoadingPlans] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [compactPaywall] = useState(prefersCheckoutSheet);
   const [activatingFree, setActivatingFree] = useState(false);
 
   const checkoutRef = useRef<HTMLDivElement>(null);
 
   // Scroll to checkout form when a plan is selected
   useEffect(() => {
-    if (selectedPlan && checkoutRef.current) {
+    if (selectedPlan && checkoutRef.current && !prefersCheckoutSheet()) {
       checkoutRef.current.scrollIntoView({
         behavior: "smooth",
         block: "start",
@@ -235,6 +238,7 @@ export default function BillingPage() {
       {/* Main Container */}
       <div className="container mx-auto px-4 sm:px-6 py-6 max-w-5xl space-y-5">
         {/* Hero Section */}
+        <div className={compactPaywall ? "hidden" : "contents"}>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -326,9 +330,10 @@ export default function BillingPage() {
           </div>
         </div>
 
+        </div>
         {/* Plans Grid Section */}
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className={compactPaywall ? "hidden" : "flex flex-wrap items-center justify-between gap-2"}>
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
               {t("subscription.availableTiers")}
             </h2>
@@ -370,6 +375,13 @@ export default function BillingPage() {
                 {t("subscription.noPlansSubtitle")}
               </p>
             </div>
+          ) : compactPaywall ? (
+            <BillingPaywall title={t('billingSheet.plansTitle')} subtitle={t('subscription.heroSubtitle')}
+              selected={selectedPlan} onSelect={setSelectedPlan} selectLabel={t('subscription.selectPlan')} footnote={t('subscription.cancelAnytime')}
+              offers={availablePlans.map(plan => ({ id: plan.id, name: planName(plan), price: formatPrice(plan.unit_amount || 0, plan.currency), interval: t(`subscription.interval.${planInterval(plan)}`),
+                detail: planDescription(plan) || t(`subscription.billed.${planInterval(plan)}`),
+                benefits: [t('subscription.planSummary', { bins: plan.metadata?.bins || '—', items: plan.metadata?.items || '—' }), t('subscription.qrLabels'), t('subscription.cloudBackup')],
+              }))} />
           ) : (
             <div
               className={`grid gap-4 grid-cols-1 ${
@@ -571,6 +583,7 @@ export default function BillingPage() {
 
         {/* Embedded Checkout Panel */}
         {selectedPlan && selectedPlanObj && (
+          <CheckoutPresentation key={selectedPlan} title={t("subscription.checkoutTitle")} description={planName(selectedPlanObj)} summary={{ price: `${formatPrice(selectedPlanObj.unit_amount || 0, selectedPlanObj.currency)} / ${t(`subscription.interval.${planInterval(selectedPlanObj)}`)}`, note: t(selectedPlanObj.unit_amount === 0 ? 'subscription.freeDescription' : 'billingSheet.renewalNote') }} onDismiss={() => setSelectedPlan("")} busy={activatingFree}>
           <div ref={checkoutRef} className="pt-4 max-w-2xl mx-auto scroll-mt-36 sm:scroll-mt-20">
             <Card className="border-slate-200/80 shadow-2xs bg-white rounded-xl overflow-hidden">
               <CardHeader className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
@@ -593,7 +606,7 @@ export default function BillingPage() {
 
               <CardContent className="p-4 sm:p-5">
                 {/* Selected Plan Summary Banner */}
-                <div className="p-3.5 rounded-lg border border-slate-200/80 bg-slate-50/50 mb-5 flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
+                <div className="checkout-legacy-summary p-3.5 rounded-lg border border-slate-200/80 bg-slate-50/50 mb-5 flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
                   <div className="space-y-0.5">
                     <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
                       {t("subscription.selectedPlan")}
@@ -660,6 +673,8 @@ export default function BillingPage() {
                     <CheckoutForm
                       userId={currentUser?.uid}
                       planId={selectedPlan}
+                      planName={selectedPlanObj.product?.name || "BoxBin"}
+                      recurring={selectedPlanObj.recurring}
                       currency={selectedPlanObj.currency || "usd"}
                       originalPrice={selectedPlanObj.unit_amount || 0}
                     />
@@ -684,6 +699,7 @@ export default function BillingPage() {
               </CardContent>
             </Card>
           </div>
+          </CheckoutPresentation>
         )}
       </div>
     </div>

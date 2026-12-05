@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { setup, owner, en } from './records-fixture';
 
 async function billingPage(page: Page, status: string | null = 'past_due', configured = true) {
   await setup(page);
-  const state = { status, planFailure: false, syncFailure: false, operations: [] as string[] };
+  const state = { status, planFailure: false, syncFailure: false, operations: [] as string[], catalog: [] as any[], requests: [] as any[], coupon: null as any, creditFailure: false, zeroInvoice: false, savedMethods: [] as any[], saveFailure: false };
   const plan = { id: 'price_A', unit_amount: 1000, currency: 'usd', recurring: { interval: 'month' }, metadata: { bins: '100', items: '100' }, product: { name: 'Starter', metadata: { bins: '100', items: '100' } } };
+  state.catalog = [plan];
   if (configured) {
     await page.route('**/src/config/stripe.ts*', route => route.fulfill({ contentType: 'application/javascript', body: 'export const STRIPE_PUBLISHABLE_KEY="pk_test_browserfixture";' }));
   }
@@ -13,8 +15,12 @@ async function billingPage(page: Page, status: string | null = 'past_due', confi
     w.__stripeCalls = { create: 0, confirm: 0, setup: 0 };
     w.__stripeError = null;
     w.__billingStripe = {
-      async createPaymentMethod() { w.__stripeCalls.create++; return { paymentMethod: { id: 'pm_fixture' } }; },
-      async confirmCardPayment() {
+      async retrievePaymentIntent() { return { paymentIntent: { id: 'pi_fixture', status: w.__walletPaid ? 'succeeded' : 'requires_payment_method', amount: w.__walletMismatch ? 999999 : w.__walletElements?.amount ?? 1000, currency: 'usd' } }; },
+      async createPaymentMethod(params: any) { w.__stripeCalls.create++; w.__methodFromWallet = !!params.elements; return { paymentMethod: { id: 'pm_fixture', billing_details: { name: 'Wallet Customer', email: 'wallet@example.test', address: { line1: 'Wallet address', city: 'City', state: 'State', postal_code: '10001', country: 'US' } } } }; },
+      async confirmPayment(params: any) { w.__walletConfirmCalls = (w.__walletConfirmCalls || 0) + 1; w.__walletConfirmParams = { hasElements: !!params.elements, paymentMethod: params.confirmParams?.payment_method, redirect: params.redirect }; if (w.__stripeError) return { error: { message: w.__stripeError } }; w.__walletPaid = true; return { paymentIntent: { id: 'pi_fixture', status: 'succeeded' } }; },
+      async confirmSetup() { w.__walletSetupCalls = (w.__walletSetupCalls || 0) + 1; return { setupIntent: { id: 'seti_fixture', status: 'succeeded' } }; },
+      async confirmCardPayment(params: any, data: any) {
+        w.__cardConfirmMethod = data?.payment_method; if (!w.__stripeError) w.__walletPaid = true;
         w.__stripeCalls.confirm++;
         return w.__stripeError ? { error: { type: 'card_error', message: w.__stripeError } } : { paymentIntent: { id: 'pi_fixture', status: 'succeeded' } };
       },
@@ -24,10 +30,24 @@ async function billingPage(page: Page, status: string | null = 'past_due', confi
   await page.route('**/node_modules/.vite/deps/@stripe_stripe-js.js*', route => route.fulfill({ contentType: 'application/javascript', body: 'export const loadStripe=()=>Promise.resolve(window.__billingStripe);' }));
   await page.route('**/node_modules/.vite/deps/@stripe_react-stripe-js.js*', route => route.fulfill({ contentType: 'application/javascript', body: `
     import React from '/node_modules/.vite/deps/react.js';
-    export const Elements=({children})=>children;
+    const Context=React.createContext(null);
+    export const Elements=({children,options})=>React.createElement(Context.Provider,{value:React.useMemo(()=>({options,getElement:()=>({}),submit:async()=>{window.__walletSubmits=(window.__walletSubmits||0)+1;return {};} }),[options])},children);
+    export const ExpressCheckoutElement=(props)=>{
+      const elements=React.useContext(Context);
+      window.__walletElements=elements.options; window.__walletOptions=props.options;
+      React.useEffect(()=>{props.onReady({availablePaymentMethods:window.__walletAvailable?{applePay:true}:undefined});},[]);
+      if(!window.__walletAvailable)return null;
+      return React.createElement('button',{type:'button','aria-label':'Test Apple Pay',style:{width:'100%',height:48,background:'black',color:'white',borderRadius:12},onClick:()=>{
+        props.onClick({expressPaymentType:'apple_pay',reject:()=>{},resolve:details=>{
+          window.__walletResolved=details;
+          if(window.__walletCancel){props.onCancel();return;}
+          props.onConfirm({expressPaymentType:'apple_pay',paymentFailed:result=>{window.__walletFailure=result;}});
+        }});
+      }},'Apple Pay');
+    };
     export const CardElement=()=>React.createElement('input',{'aria-label':'Test card',className:'w-full border p-3'});
     export const useStripe=()=>window.__billingStripe;
-    export const useElements=()=>({getElement:()=>({})});
+    export const useElements=()=>React.useContext(Context);
   ` }));
   await page.route('**/rest/v1/subscriptions*', route => {
     const filter = new URL(route.request().url()).searchParams.get('status');
@@ -37,13 +57,22 @@ async function billingPage(page: Page, status: string | null = 'past_due', confi
   });
   await page.route('**/functions/v1/get-plan-by-id', route => route.fulfill({ status: state.planFailure ? 503 : 200, contentType: 'application/json', body: JSON.stringify(state.planFailure ? { error: 'unavailable' } : plan) }));
   await page.route('**/functions/v1/boxbin-billing', route => {
-    const operation = route.request().postDataJSON().operation;
-    state.operations.push(operation);
+    const body = route.request().postDataJSON(); state.requests.push(body);
+    const operation = body.operation;
+    if (operation !== 'saved_payment_methods') state.operations.push(operation);
     let data: any;
     let status = 200;
-    if (operation === 'plans') data = [plan];
+    if (operation === 'saved_payment_methods') data = { methods: state.savedMethods };
+    else if (operation === 'forget_payment_method') { state.savedMethods = []; data = { success: true }; }
+    else if (operation === 'configure_token_payment_method') data = { success: true };
+    else if (operation === 'remember_payment_method') { if (state.saveFailure) { status = 503; data = { code: 'BILLING_SAVE_FAILED' }; } else data = { success: true }; }
+    else if (operation === 'plans') data = state.catalog;
+    else if (operation === 'create_token_payment') data = { paymentIntentId: 'pi_fixture', clientSecret: 'token_secret' };
+    else if (operation === 'credit_tokens') { if (state.creditFailure) { status = 503; data = { code: 'BILLING_SAVE_FAILED' }; } else data = { success: true }; }
+    else if (operation === 'validate_coupon') data = { valid: !!state.coupon, coupon: state.coupon };
     else if (operation === 'setup_payment_method') data = { setupIntentId: 'seti_fixture', clientSecret: 'setup_secret' };
     else if (operation === 'update_payment_method') { state.status = 'active'; data = { subscriptionId: 'sub_fixture', status: 'active', paymentStatus: 'succeeded' }; }
+    else if (operation === 'create_subscription' && state.zeroInvoice) data = { subscriptionId: 'sub_fixture', status: 'active', setupClientSecret: 'setup_secret' };
     else if (operation === 'create_subscription') data = { subscriptionId: 'sub_fixture', status: 'incomplete', paymentStatus: 'requires_payment_method', clientSecret: 'payment_secret' };
     else if (operation === 'sync_subscription') {
       if (state.syncFailure) { status = 503; data = { code: 'BILLING_SAVE_FAILED' }; }
@@ -107,7 +136,7 @@ test('a paid checkout retries only synchronization and preserves card-decline me
   await page.addInitScript(() => { (window as any).ReactNativeWebView = { postMessage() {} }; });
   await page.goto('/billing');
   await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
-  for (const id of ['firstName', 'lastName', 'address', 'city', 'state', 'zipCode', 'nameOnCard']) await page.locator(`#${id}`).fill(id === 'zipCode' ? '10001' : 'Test');
+  await page.locator('#nameOnCard').fill('Test');
   await page.evaluate(() => { (window as any).__stripeError = 'Your card was declined.'; });
   await page.locator('button[type=submit]').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Your card was declined.' })).toBeVisible();
@@ -121,4 +150,314 @@ test('a paid checkout retries only synchronization and preserves card-decline me
   await expect.poll(() => state.operations.filter(op => op === 'sync_subscription').length).toBe(2);
   expect(state.operations.filter(op => op === 'create_subscription')).toHaveLength(creations);
   expect(await page.evaluate(() => (window as any).__stripeCalls)).toEqual(before);
+});
+
+for (const scenario of [
+  { name: 'small-phone', width: 320, height: 740 },
+  { name: 'iphone', width: 390, height: 844 },
+  { name: 'iphone-spanish', width: 390, height: 844, spanish: true },
+  { name: 'iphone-landscape', width: 844, height: 390, ios: true },
+  { name: 'native-tablet', width: 1024, height: 768, native: true },
+  { name: 'desktop', width: 1440, height: 900 },
+]) {
+  test(`plan and token presentation: ${scenario.name}`, async ({ page }, info) => {
+    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize(scenario);
+    const state = await billingPage(page, null);
+    const labels = scenario.spanish ? JSON.parse(readFileSync('src/locales/es/translation.json', 'utf8')) : en;
+    if (scenario.spanish) await page.addInitScript(() => localStorage.setItem('lang', 'es'));
+    state.catalog.push({ ...state.catalog[0], id: 'price_pro', unit_amount: 2000, product: { name: 'Pro' } });
+    state.catalog.push({ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: '1,000 tokens' } });
+    if (scenario.native) await page.addInitScript(() => { (window as any).ReactNativeWebView = { postMessage() {} }; });
+    if (scenario.ios) await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari/604.1' }));
+    for (const route of ['/billing', '/tokensai']) {
+      await page.goto(route);
+      const plan = route === '/billing';
+      const select = page.getByRole('button', { name: plan ? labels.subscription.selectPlan : labels.tokens.selectPackageBtn, exact: true }).first();
+      await expect(select).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`paywall-${plan ? 'plans' : 'tokens'}-${scenario.name}.png`), animations: 'disabled', fullPage: true });
+      await select.click();
+      const sheet = page.locator('.checkout-sheet');
+      if (scenario.name === 'desktop') {
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByLabel('Test card')).toBeVisible();
+      } else {
+        await expect(sheet).toBeVisible();
+        await expect(sheet.getByLabel('Test card')).toHaveCount(1);
+        await expect.poll(async () => { const box = await sheet.boundingBox(); return Math.abs(box!.y + box!.height - scenario.height); }).toBeLessThan(2);
+        const bounds = await sheet.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        expect(Math.abs(bounds!.y + bounds!.height - scenario.height)).toBeLessThan(2);
+        await page.screenshot({ path: info.outputPath(`sheet-top-${plan ? 'plan' : 'tokens'}-${scenario.name}.png`), animations: 'disabled' });
+        await sheet.locator('#nameOnCard').fill('Test Customer');
+        await expect(sheet.locator('button[type="submit"]')).toHaveCount(1);
+        await sheet.locator('button[type="submit"]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: info.outputPath(`${plan ? 'plan' : 'tokens'}-${scenario.name}.png`), animations: 'disabled' });
+        await sheet.getByRole('button', { name: labels.billingSheet.close, exact: true }).click();
+        await expect(sheet).toHaveCount(0);
+        await select.click();
+        await expect(sheet).toBeVisible();
+        await page.evaluate(() => window.dispatchEvent(new Event('boxbin:close-checkout')));
+        await expect(sheet).toHaveCount(0);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    expect(state.operations.every(op => op === 'plans')).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('sheet preserves entered details on rotation and cannot close during payment', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await billingPage(page, null);
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  const sheet = page.locator('.checkout-sheet');
+  await sheet.locator('#nameOnCard').fill('Test');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(sheet.locator('#nameOnCard')).toHaveValue('Test');
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__billingStripe.confirmCardPayment = () => new Promise(resolve => { w.__finishPayment = () => resolve({ error: { message: 'Declined for test' } }); });
+  });
+  await sheet.locator('button[type=submit]').click();
+  await expect(sheet.getByRole('button', { name: en.billingSheet.close, exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.dispatchEvent(new Event('boxbin:close-checkout')));
+  await expect(sheet).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__finishPayment)).toBe('function');
+  // Model Stripe's bank-authentication iframe outside the checkout portal.
+  await page.evaluate(() => {
+    const frame = document.createElement('iframe');
+    frame.id = 'bank-authentication';
+    frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:99999;background:white';
+    document.body.appendChild(frame);
+    const button = frame.contentDocument!.createElement('button');
+    button.textContent = 'Authenticate';
+    button.onclick = () => { (window as any).__finishPayment(); frame.remove(); };
+    frame.contentDocument!.body.appendChild(button);
+    button.focus();
+  });
+  await page.frameLocator('#bank-authentication').getByRole('button', { name: 'Authenticate' }).click();
+  await expect(sheet.getByRole('alert')).toHaveText('Declined for test');
+  await expect(sheet.getByRole('button', { name: en.billingSheet.close, exact: true })).toBeEnabled();
+});
+
+test('existing subscription opens a confirmation sheet before requesting an upgrade', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await billingPage(page, 'active');
+  state.catalog.push({ ...state.catalog[0], id: 'price_B', unit_amount: 2000, product: { name: 'Pro' } });
+  await page.goto('/subscription');
+  await page.getByRole('button', { name: en.subscription.upgrade, exact: true }).first().click();
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await expect(page.locator('.checkout-sheet')).toBeVisible();
+  await expect(page.locator('.checkout-sheet').getByRole('button', { name: en.billingSheet.confirmUpgrade })).toBeVisible();
+  expect(state.operations).toEqual(['plans']);
+  await page.locator('.checkout-sheet').getByRole('button', { name: en.billingSheet.close, exact: true }).click();
+  await expect(page.getByRole('button', { name: en.subscription.selectPlan, exact: true })).toBeVisible();
+});
+
+test('token purchase from the sheet confirms payment, credits tokens and reports native success', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await billingPage(page, null);
+  state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: '1,000 tokens' } }];
+  await page.addInitScript(() => {
+    const w = window as any; w.__nativeMessages = [];
+    w.ReactNativeWebView = { postMessage: (message: string) => w.__nativeMessages.push(JSON.parse(message)) };
+  });
+  await page.goto('/tokensai');
+  await page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true }).click();
+  await page.locator('.checkout-sheet #nameOnCard').fill('Test Customer');
+  await page.locator('.checkout-sheet button[type=submit]').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__nativeMessages.some((message: any) => message.type === 'TOKENS_PURCHASE_SUCCESS' && message.tokens === 1000))).toBe(true);
+  expect(state.operations.filter(operation => operation !== 'plans')).toEqual(['create_token_payment', 'configure_token_payment_method', 'credit_tokens']);
+  expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(1);
+});
+
+test('native checkout delegates once, supports cancel/retry and never starts a parallel web charge', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await billingPage(page, null);
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__BOXBIN_NATIVE_PAYMENTS__ = { version: 1 }; w.__nativeMessages = [];
+    w.ReactNativeWebView = { postMessage: (message: string) => w.__nativeMessages.push(JSON.parse(message)) };
+  });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  const checkout = page.locator('[data-native-checkout]');
+  await expect(checkout).toBeVisible();
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  await checkout.getByRole('button', { name: en.nativePayments.continue, exact: true }).click();
+  const requests = () => page.evaluate(() => (window as any).__nativeMessages.filter((message: any) => message.type === 'NATIVE_CHECKOUT_REQUEST'));
+  await expect.poll(async () => (await requests()).length).toBe(1);
+  const first = (await requests())[0];
+  await page.evaluate(id => window.dispatchEvent(new CustomEvent('boxbin:native-payment-result', { detail: { requestId: id, status: 'canceled' } })), first.requestId);
+  await checkout.locator('#nativeCoupon').fill('SAVE25');
+  await checkout.getByRole('button', { name: en.nativePayments.continue, exact: true }).click();
+  await expect.poll(async () => (await requests()).length).toBe(2);
+  const second = (await requests())[1];
+  expect(second).toMatchObject({ userId: owner, kind: 'subscription', priceId: 'price_A', couponCode: 'SAVE25' });
+  expect(second).not.toHaveProperty('amount');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('boxbin:native-payment-result', { detail: { requestId: 'unrelated', status: 'success' } })));
+  await expect(checkout.getByRole('button')).toBeDisabled();
+  await page.evaluate(id => window.dispatchEvent(new CustomEvent('boxbin:native-payment-result', { detail: { requestId: id, status: 'error', code: 'BILLING_PAYMENT_PENDING' } })), second.requestId);
+  await expect(checkout.getByRole('alert')).toHaveText(en.nativePayments.pending);
+  expect(state.operations.length).toBeGreaterThan(0);
+  expect(state.operations.every(operation => operation === 'plans')).toBe(true);
+});
+
+test('web Apple Pay cancels without charging and retries token fulfillment on the same intent', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await billingPage(page, null); state.creditFailure = true;
+  state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: '1,000 tokens' } }];
+  await page.addInitScript(() => { (window as any).__walletAvailable = true; (window as any).__walletCancel = true; });
+  await page.goto('/tokensai');
+  await page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true }).click();
+  const wallet = page.getByRole('button', { name: 'Test Apple Pay' });
+  await expect(wallet).toBeVisible();
+  await wallet.click();
+  expect(state.operations.every(op => op === 'plans')).toBe(true);
+  await expect(page.locator('.checkout-sheet button[type=submit]')).toBeEnabled();
+  await page.evaluate(() => { (window as any).__walletCancel = false; });
+  await wallet.click();
+  await expect(page.getByRole('alert')).toHaveText(en.records.creditPending);
+  expect(state.requests.find(body => body.operation === 'create_token_payment')).toMatchObject({ packageId: 'price_tokens', expectedAmount: 500, expectedCurrency: 'usd' });
+  expect(await page.evaluate(() => (window as any).__walletConfirmCalls)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__walletConfirmParams)).toMatchObject({ hasElements: true, redirect: 'if_required' });
+  // Switching to card after an uncertain fulfillment must not charge again either.
+  state.creditFailure = false;
+  await page.locator('.checkout-sheet button[type=submit]').click();
+  await expect(page).toHaveURL(/\/home$/);
+  expect(state.operations.filter(op => op === 'create_token_payment')).toHaveLength(1);
+  expect(state.operations.filter(op => op === 'credit_tokens')).toHaveLength(2);
+});
+
+test('web Apple Pay uses wallet billing details, discounted total and recurring merchant-token request', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await billingPage(page, null); state.syncFailure = true;
+  state.coupon = { id: 'SAVE25', valid: true, percent_off: 25, duration: 'once', name: 'Save 25%' };
+  await page.addInitScript(() => { (window as any).__walletAvailable = true; });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await page.locator('.checkout-sheet details summary, form details summary').first().click();
+  await page.locator('#couponCode').fill('SAVE25');
+  await page.getByRole('button', { name: en.subscription.checkout.apply, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__walletElements?.amount)).toBe(750);
+  await page.locator('.checkout-sheet-scroll').evaluate(element => { element.scrollTop = 0; });
+  await page.screenshot({ path: info.outputPath('web-apple-pay-sheet.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: 'Test Apple Pay' }).click();
+  await expect(page.getByRole('alert')).toHaveText(en.billingRecovery.syncPending);
+  const request = state.requests.find(body => body.operation === 'create_subscription');
+  expect(request).toMatchObject({ planId: 'price_A', couponId: 'SAVE25', paymentMethodId: 'pm_fixture', expectedAmount: 750, expectedCurrency: 'usd', billingDetails: {} });
+  const agreement = await page.evaluate(() => (window as any).__walletResolved.applePay.recurringPaymentRequest);
+  expect(agreement.regularBilling).toMatchObject({ amount: 1000, recurringPaymentIntervalUnit: 'month', recurringPaymentIntervalCount: 1 });
+  expect(agreement.trialBilling.amount).toBe(750);
+  expect(agreement.managementURL).toContain('/subscription');
+  expect(await page.locator('#nameOnCard').inputValue()).toBe('');
+  expect(await page.evaluate(() => (window as any).__walletConfirmParams)).toMatchObject({ paymentMethod: 'pm_fixture', redirect: 'if_required' });
+  // Resume sync without requiring manual card/address fields or another wallet payment.
+  state.syncFailure = false;
+  await page.locator('.checkout-sheet button[type=submit]').click();
+  await expect(page).toHaveURL(/\/home$/);
+  expect(state.operations.filter(op => op === 'create_subscription')).toHaveLength(1);
+  expect(state.operations.filter(op => op === 'sync_subscription')).toHaveLength(2);
+});
+
+test('web Apple Pay handles a zero first invoice with a SetupIntent and displays permanent discount', async ({ page }) => {
+  const state = await billingPage(page, null); state.zeroInvoice = true; state.syncFailure = true;
+  state.coupon = { id: 'FREE', valid: true, percent_off: 100, duration: 'forever' };
+  await page.addInitScript(() => { (window as any).__walletAvailable = true; });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await page.locator('.checkout-sheet details summary, form details summary').first().click();
+  await page.locator('#couponCode').fill('FREE');
+  await page.getByRole('button', { name: en.subscription.checkout.apply, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__walletElements?.amount)).toBe(0);
+  await page.getByRole('button', { name: 'Test Apple Pay' }).click();
+  await expect(page.getByRole('alert')).toHaveText(en.billingRecovery.syncPending);
+  expect(await page.evaluate(() => (window as any).__walletSetupCalls)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__walletConfirmCalls || 0)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__walletResolved.applePay.recurringPaymentRequest.regularBilling.amount)).toBe(0);
+});
+
+test('web Apple Pay refuses an invoice with a different amount and retains card fallback', async ({ page }) => {
+  await billingPage(page, null);
+  await page.addInitScript(() => { (window as any).__walletAvailable = true; (window as any).__walletMismatch = true; });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await page.getByRole('button', { name: 'Test Apple Pay' }).click();
+  await expect(page.getByRole('alert')).toHaveText(en.walletCheckout.offerChanged);
+  expect(await page.evaluate(() => (window as any).__walletConfirmCalls || 0)).toBe(0);
+  await expect(page.getByLabel('Test card')).toBeVisible();
+});
+
+const rememberedCard = { id: 'pm_saved', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030, name: 'Saved Customer', country: 'MX', postalCode: '01000' };
+
+test('minimal card form does not save without consent and can forget an existing reusable card', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await billingPage(page, null); state.savedMethods = [rememberedCard];
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await expect(page.locator('#savedPaymentMethod')).toHaveValue('pm_saved');
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  await page.getByRole('button', { name: en.savedPayment.forget, exact: true }).click();
+  await expect(page.getByLabel('Test card')).toBeVisible();
+  await expect(page.locator('#savePaymentMethod')).not.toBeChecked();
+  for (const id of ['firstName', 'lastName', 'address', 'city', 'state', 'zipCode', 'billingCountry']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('minimal-payment-form.png'), animations: 'disabled' });
+  await page.locator('button[type=submit]').click();
+  await expect(page).toHaveURL(/\/home$/);
+  expect(state.requests.some(body => body.operation === 'remember_payment_method')).toBe(false);
+  expect(state.requests.find(body => body.operation === 'create_subscription').billingDetails).toEqual({});
+});
+
+test('saving a paid token card requires explicit consent and failed save retries without a second charge', async ({ page }) => {
+  const state = await billingPage(page, null); state.saveFailure = true;
+  state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: 'Tokens' } }];
+  await page.goto('/tokensai');
+  await page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true }).click();
+  await expect(page.locator('#savePaymentMethod')).toBeEnabled();
+  await expect(page.locator('#savePaymentMethod')).not.toBeChecked();
+  await page.locator('#savePaymentMethod').check();
+  await page.locator('button[type=submit]').click();
+  await expect(page.getByRole('alert')).toHaveText(en.savedPayment.saveFailed);
+  expect(state.requests.find(body => body.operation === 'configure_token_payment_method').savePaymentMethod).toBe(true);
+  expect(state.requests.find(body => body.operation === 'remember_payment_method')).toMatchObject({ consent: true, paymentIntentId: 'pi_fixture' });
+  expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(1);
+  state.saveFailure = false;
+  await page.locator('button[type=submit]').click();
+  await expect(page).toHaveURL(/\/home$/);
+  expect(state.operations.filter(op => op === 'create_token_payment')).toHaveLength(1);
+  expect(state.operations.filter(op => op === 'configure_token_payment_method')).toHaveLength(1);
+  expect(state.operations.filter(op => op === 'remember_payment_method')).toHaveLength(2);
+});
+
+test('a remembered card can buy a plan without collecting card details again', async ({ page }) => {
+  const state = await billingPage(page, null); state.savedMethods = [rememberedCard]; state.syncFailure = true;
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await expect(page.locator('#savedPaymentMethod')).toHaveValue('pm_saved');
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  await page.locator('button[type=submit]').click();
+  await expect(page.getByRole('alert')).toHaveText(en.billingRecovery.syncPending);
+  expect(state.requests.find(body => body.operation === 'create_subscription')).toMatchObject({ paymentMethodId: 'pm_saved', savedPaymentMethodId: 'pm_saved' });
+  expect(await page.evaluate(() => (window as any).__stripeCalls.create)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__cardConfirmMethod)).toBe('pm_saved');
+});
+
+test('native checkout forwards explicit save consent instead of opening before the choice', async ({ page }) => {
+  await billingPage(page, null);
+  await page.addInitScript(() => {
+    const w = window as any; w.__nativeMessages = [];
+    w.__BOXBIN_NATIVE_PAYMENTS__ = { version: 1, savedPaymentMethods: true };
+    w.ReactNativeWebView = { postMessage: (message: string) => w.__nativeMessages.push(JSON.parse(message)) };
+  });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await expect(page.locator('#savePaymentMethod')).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__nativeMessages.filter((message: any) => message.type === 'NATIVE_CHECKOUT_REQUEST'))).toHaveLength(0);
+  await page.locator('#savePaymentMethod').check();
+  await page.getByRole('button', { name: en.nativePayments.continue, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__nativeMessages.find((message: any) => message.type === 'NATIVE_CHECKOUT_REQUEST')?.savePaymentMethod)).toBe(true);
 });

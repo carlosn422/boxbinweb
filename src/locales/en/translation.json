@@ -1,4 +1,43 @@
 {
+  "savedPayment": {
+    "method": "Payment method",
+    "newCard": "Use another card",
+    "save": "Save details and card for future purchases",
+    "secure": "The card details you enter are saved in Stripe. Apple Pay is managed in Wallet.",
+    "unavailable": "Saving cards is temporarily unavailable. You can pay without saving your card.",
+    "nameOptional": "Name on card (optional)",
+    "renewal": "This card is used to renew your subscription. Saving it for other purchases is optional.",
+    "forget": "Stop remembering",
+    "forgetFailed": "Could not stop remembering this card. Please try again.",
+    "saveFailed": "Your payment completed, but we could not save your card. Retry to save it without paying again."
+  },
+  "walletCheckout": {
+    "orCard": "Or pay by card",
+    "tokens": "{{count}} BoxBin tokens",
+    "renewal": "Your subscription renews automatically until you cancel it from your BoxBin account.",
+    "offerChanged": "The amount changed. Close checkout and select your plan or package again to review the updated price."
+  },
+  "nativePayments": {
+    "description": "Enter your card details in Stripe’s secure native payment sheet.",
+    "opening": "Opening secure payment…",
+    "continue": "Continue with native payment",
+    "unavailable": "Native payment is unavailable. Check the app configuration.",
+    "pending": "We could not confirm the result. Retry to check the same payment before starting another."
+},
+  "billingSheet": {
+    "securePurchase": "BoxBin purchase",
+    "stripeSecure": "Secure payment with Stripe",
+    "plansTitle": "More room. More possibilities.",
+    "tokensTitle": "Do more with BoxBin AI.",
+    "renewalNote": "This subscription renews automatically. You can cancel in your account before the next renewal.",
+    "oneTime": "One-time payment",
+    "oneTimeNote": "A one-time token purchase. This package does not create a subscription or recurring charges.",
+    "tokensBenefit": "Use them with BoxBin Copilot",
+
+    "close": "Close",
+    "savedMethod": "Your saved payment method will be used. Stripe will calculate any adjustment for the plan change.",
+    "confirmUpgrade": "Confirm plan change"
+},
   "nativePortal": {
     "back": "Back",
     "backToApp": "Back to the app"

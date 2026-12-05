@@ -1,3 +1,5 @@
+import BillingPaywall from './BillingPaywall';
+import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
 import { isReactNativeWebView } from '@/lib/nativeApp';
 import { readTokenBalance } from '@/services/recordService';
 import { claimFreeTokens } from '@/lib/stripe';
@@ -55,13 +57,15 @@ export default function TokensPurchasePage() {
   const [tokenPackages, setTokenPackages] = useState<any[]>([]);
   const [selectedPackage, setSelectedPackage] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [compactPaywall] = useState(prefersCheckoutSheet);
+  const [claimingFree, setClaimingFree] = useState(false);
   const [hoveredPackage, setHoveredPackage] = useState<string>("");
 
   const checkoutRef = useRef<HTMLDivElement>(null);
 
   // Scroll to checkout form when a package is selected
   useEffect(() => {
-    if (selectedPackage && checkoutRef.current) {
+    if (selectedPackage && checkoutRef.current && !prefersCheckoutSheet()) {
       checkoutRef.current.scrollIntoView({
         behavior: "smooth",
         block: "start",
@@ -180,7 +184,7 @@ export default function TokensPurchasePage() {
         </div>
 
         {/* Feature & Balance Ribbon (3 cards) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={compactPaywall ? "hidden" : "grid grid-cols-1 sm:grid-cols-3 gap-3"}>
           {/* Card 1: Balance */}
           <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs flex items-center justify-between">
             <div>
@@ -296,6 +300,12 @@ export default function TokensPurchasePage() {
                 })}
               </p>
             </div>
+          ) : compactPaywall ? (
+            <BillingPaywall title={t('billingSheet.tokensTitle')} subtitle={t('tokens.heroSubtitle')}
+              selected={selectedPackage} onSelect={setSelectedPackage} selectLabel={t('tokens.selectPackageBtn')} footnote={t('billingSheet.oneTimeNote')}
+              offers={tokenPackages.map(pkg => ({ id: pkg.id, name: pkg.product?.name || t('tokens.package'), price: new Intl.NumberFormat(undefined, { style: 'currency', currency: pkg.currency || 'usd' }).format(pkg.unit_amount / 100),
+                detail: `${Number(pkg.metadata.tokens).toLocaleString()} ${t('tokens.aiTokensLabel')}`, benefits: [t('billingSheet.oneTime'), t('billingSheet.tokensBenefit')],
+              }))} />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {tokenPackages.map((pkg, index) => {
@@ -458,6 +468,7 @@ export default function TokensPurchasePage() {
 
         {/* Embedded Checkout Panel */}
         {selectedPackage && (
+          <CheckoutPresentation key={selectedPackage} title={t("tokens.checkoutTitle")} description={currentPkg?.product?.name} summary={{ price: new Intl.NumberFormat(undefined, { style: 'currency', currency: currentPkg?.currency || 'usd' }).format((currentPkg?.unit_amount || 0) / 100), note: `${Number(currentPkg?.metadata?.tokens || 0).toLocaleString()} ${t('tokens.aiTokensLabel')}. ${t('billingSheet.oneTimeNote')}` }} onDismiss={() => setSelectedPackage("")} busy={claimingFree}>
           <div ref={checkoutRef} className="pt-4">
             <Card className="border-slate-200/80 shadow-2xs bg-white rounded-xl overflow-hidden max-w-2xl mx-auto">
               <CardHeader className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between">
@@ -491,7 +502,10 @@ export default function TokensPurchasePage() {
                       })}
                     </p>
                     <Button
+                      disabled={claimingFree}
                       onClick={async () => {
+                        if (claimingFree) return;
+                        setClaimingFree(true);
                         try {
                           await claimFreeTokens(selectedPackage);
 
@@ -505,7 +519,7 @@ export default function TokensPurchasePage() {
                         } catch (error) {
                           console.error("Error processing free tokens:", error);
                           toast.error(t("records.billingFailed"));
-                        }
+                        } finally { setClaimingFree(false); }
                       }}
                       className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold h-9 px-6 rounded-lg"
                     >
@@ -514,7 +528,7 @@ export default function TokensPurchasePage() {
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs">
+                    <div className="checkout-legacy-summary flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs">
                       <span className="text-slate-600 font-medium">
                         {t("tokens.allocated", { defaultValue: "Allocated:" })}{" "}
                         <strong>
@@ -542,6 +556,7 @@ export default function TokensPurchasePage() {
               </CardContent>
             </Card>
           </div>
+          </CheckoutPresentation>
         )}
       </div>
     </div>

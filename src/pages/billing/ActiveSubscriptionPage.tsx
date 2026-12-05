@@ -1,3 +1,5 @@
+import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
+import BillingPaywall from './BillingPaywall';
 import { isReactNativeWebView } from '@/lib/nativeApp';
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/context/AuthContext";
@@ -87,12 +89,13 @@ export default function ActiveSubscriptionPage() {
   const [showCancelDialog, setShowCancelDialog] = useState(false);
 
   // Upgrade state
+  const [compactPaywall] = useState(prefersCheckoutSheet);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [plans, setPlans] = useState<any[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansError, setPlansError] = useState<any>(null);
   const [upgradingToPlan, setUpgradingToPlan] = useState<any>(null);
-  const [canUpgrade, setCanUpgrade] = useState(false);
+  const canUpgrade = !subscription?.stripeSubscriptionId;
   const [selectedPlan, setSelectedPlan] = useState<string>("");
 
   const handleCancelSubscription = async () => {
@@ -156,15 +159,6 @@ export default function ActiveSubscriptionPage() {
   };
 
   const handleUpgradeToPlan = async (newPriceId: string) => {
-    if (
-      !subscription?.stripeSubscriptionId &&
-      subscription?.status === "active"
-    ) {
-      setSelectedPlan(newPriceId);
-      setCanUpgrade(true);
-      return;
-    }
-
     if (!subscription?.stripeSubscriptionId || !currentUser?.uid) return;
 
     try {
@@ -619,7 +613,7 @@ export default function ActiveSubscriptionPage() {
       </AlertDialog>
 
       {/* Upgrade Tier Modal */}
-      <Dialog open={showUpgradeModal} onOpenChange={setShowUpgradeModal}>
+      <Dialog open={showUpgradeModal} onOpenChange={open => { if (!upgradingToPlan) { setShowUpgradeModal(open); if (!open) setSelectedPlan(""); } }}>
         <DialogContent className="max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col bg-white rounded-xl border border-slate-200 p-0 overflow-hidden shadow-2xl">
           <DialogHeader className="p-5 border-b border-slate-100 flex-shrink-0 bg-slate-50/50">
             <div className="flex items-center gap-2">
@@ -673,7 +667,12 @@ export default function ActiveSubscriptionPage() {
               </div>
             ) : (
               <div className="space-y-6">
-                <div
+                {compactPaywall ? <BillingPaywall title={t('billingSheet.plansTitle')} subtitle={t('subscription.upgradeSubtitle')}
+                  selected={selectedPlan} onSelect={setSelectedPlan} selectLabel={t('subscription.selectPlan')} footnote={t('subscription.cancelAnytime')}
+                  offers={plans.map((plan: any) => ({ id: plan.id, name: plan.product?.name || t('subscription.defaultPlan'),
+                    price: new Intl.NumberFormat(undefined, { style: 'currency', currency: plan.currency || 'usd' }).format((plan.unit_amount || 0) / 100), interval: t(`subscription.interval.${plan.recurring?.interval || 'month'}`),
+                    detail: plan.product?.description || t('subscription.billedRecurring'), benefits: [t('subscription.planSummary', { bins: plan.metadata?.bins || '—', items: plan.metadata?.items || '—' }), t('subscription.cloudBackup')],
+                  }))} /> : <div
                   className={`grid gap-4 grid-cols-1 ${plans.length === 1
                     ? "sm:grid-cols-1 max-w-sm mx-auto"
                     : plans.length === 2
@@ -692,7 +691,6 @@ export default function ActiveSubscriptionPage() {
                         key={plan.id}
                         onClick={() => {
                           setSelectedPlan(plan.id);
-                          handleUpgradeToPlan(plan.id);
                         }}
                         className={`group relative rounded-xl border p-4 cursor-pointer transition-all flex flex-col justify-between ${isSelected
                           ? "border-slate-900 ring-2 ring-slate-900 bg-slate-50/40 shadow-sm"
@@ -770,7 +768,6 @@ export default function ActiveSubscriptionPage() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedPlan(plan.id);
-                            handleUpgradeToPlan(plan.id);
                           }}
                           className={`w-full mt-4 h-8 text-xs font-semibold rounded-lg transition-colors ${isSelected
                             ? "bg-slate-900 text-white hover:bg-slate-800"
@@ -791,24 +788,32 @@ export default function ActiveSubscriptionPage() {
                       </div>
                     );
                   })}
-                </div>
+                </div>}
 
-                {canUpgrade && selectedPlan && (
-                  <div className="mt-6 p-4 rounded-xl border border-slate-200 bg-slate-50/50">
+                {selectedPlan && (
+                  <CheckoutPresentation key={selectedPlan} title={t("subscription.checkoutTitle")} description={plans.find((p: any) => p.id === selectedPlan)?.product?.name} onDismiss={() => setSelectedPlan("")} busy={!!upgradingToPlan}>
+                  <div className="checkout-upgrade-content mt-6 p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                     <h4 className="text-xs font-semibold text-slate-900 mb-3">
-                      Complete Checkout
+                      {t("subscription.checkoutTitle")}
                     </h4>
-                    <Elements stripe={stripePromise}>
+                    {canUpgrade ? <Elements stripe={stripePromise}>
                       <CheckoutForm
                         userId={currentUser?.uid}
                         planId={selectedPlan}
+                        planName={plans.find((p: any) => p.id === selectedPlan)?.product?.name || "BoxBin"}
+                        recurring={plans.find((p: any) => p.id === selectedPlan)?.recurring}
                         currency={plans.find((p: any) => p.id === selectedPlan)?.currency || "usd"}
                         originalPrice={
                           plans.find((p: any) => p.id === selectedPlan)?.unit_amount || 0
                         }
                       />
-                    </Elements>
+                    </Elements> : <div className="space-y-4">
+                      <p className="text-lg font-semibold">{new Intl.NumberFormat(undefined, { style: "currency", currency: plans.find((p: any) => p.id === selectedPlan)?.currency || "usd" }).format((plans.find((p: any) => p.id === selectedPlan)?.unit_amount || 0) / 100)} / {t(`subscription.interval.${plans.find((p: any) => p.id === selectedPlan)?.recurring?.interval || "month"}`)}</p>
+                      <p className="text-sm text-slate-600">{t("billingSheet.savedMethod")}</p>
+                      <Button className="w-full" disabled={!!upgradingToPlan} onClick={() => handleUpgradeToPlan(selectedPlan)}>{t(upgradingToPlan ? "subscription.checkout.processing" : "billingSheet.confirmUpgrade")}</Button>
+                    </div>}
                   </div>
+                  </CheckoutPresentation>
                 )}
               </div>
             )}
@@ -816,9 +821,7 @@ export default function ActiveSubscriptionPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showPaymentForm} onOpenChange={setShowPaymentForm}>
-        <DialogContent className="workspace-safe-dialog max-w-md overflow-y-auto" aria-describedby="payment-card-help">
-          <DialogHeader><DialogTitle>{t('billingRecovery.updateCard')}</DialogTitle></DialogHeader>
+      {showPaymentForm && <CheckoutPresentation desktopDialog title={t('billingRecovery.updateCard')} onDismiss={() => setShowPaymentForm(false)}>
           <Elements stripe={stripePromise}>
             <PaymentMethodForm onSuccess={() => {
               setShowPaymentForm(false);
@@ -826,8 +829,7 @@ export default function ActiveSubscriptionPage() {
               void fetchSubscription();
             }} />
           </Elements>
-        </DialogContent>
-      </Dialog>
+      </CheckoutPresentation>}
 
       <ModalMessage
         isOpen={modalState.isOpen}

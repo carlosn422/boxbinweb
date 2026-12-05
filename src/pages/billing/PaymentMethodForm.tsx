@@ -1,19 +1,24 @@
+import { useSavedPaymentChoice, SavePaymentConsent } from './SavedPaymentChoice';
+import { useCheckoutActivity, useCheckoutCardStyle } from './CheckoutPresentation';
 import { useRef, useState } from 'react';
 import { CardElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { billingErrorMessage, setupPaymentMethod, updatePaymentMethod, syncStripeSubscription } from '@/lib/stripe';
+import { billingErrorMessage, setupPaymentMethod, updatePaymentMethod, syncStripeSubscription, rememberPaymentMethod } from '@/lib/stripe';
 import { usePaymentAvailability } from './usePaymentAvailability';
 
 export default function PaymentMethodForm({ onSuccess }: { onSuccess: () => void }) {
   const { t } = useTranslation();
   const stripe = useStripe();
+  const cardStyle = useCheckoutCardStyle();
   const elements = useElements();
   const unavailable = usePaymentAvailability();
   const busy = useRef(false);
+  const paymentChoice = useSavedPaymentChoice(false);
   const requestId = useRef(`req_${crypto.randomUUID().replace(/-/g, '')}`);
   const confirmedSetup = useRef<string | null>(null);
   const [loading, setLoading] = useState(false);
+  useCheckoutActivity(loading);
   const [error, setError] = useState<string | null>(null);
   const [resume, setResume] = useState(false);
 
@@ -53,9 +58,10 @@ export default function PaymentMethodForm({ onSuccess }: { onSuccess: () => void
       }
       const saved = await syncStripeSubscription(result.subscriptionId);
       if (!['active', 'trialing'].includes(saved.status)) throw new Error(t('records.paymentPending'));
+      if (paymentChoice.save) await rememberPaymentMethod({ subscriptionId: result.subscriptionId });
       onSuccess();
     } catch (err) {
-      setError(paymentCompleted ? t('billingRecovery.syncPending') : billingErrorMessage(err));
+      setError((err as { code?: string })?.code === 'BILLING_CARD_SAVE_FAILED' ? billingErrorMessage(err) : paymentCompleted ? t('billingRecovery.syncPending') : billingErrorMessage(err));
     } finally {
       busy.current = false;
       setLoading(false);
@@ -64,7 +70,8 @@ export default function PaymentMethodForm({ onSuccess }: { onSuccess: () => void
 
   return <form onSubmit={submit} className="space-y-4 min-w-0">
     <p id="payment-card-help" className="text-sm text-slate-600">{t('billingRecovery.cardHelp')}</p>
-    {!resume && <CardElement className="p-3 border rounded-md" />}
+    {!resume && <CardElement options={{ style: cardStyle }} className="p-3 border rounded-md bg-white" />}
+    <SavePaymentConsent choice={paymentChoice} disabled={loading} subscription />
     {unavailable && <p role="alert" className="text-sm text-red-600">{t('billingRecovery.unavailable')}</p>}
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     <Button type="submit" disabled={!stripe || unavailable || loading} className="w-full h-auto min-h-10 whitespace-normal">

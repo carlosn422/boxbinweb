@@ -12,12 +12,12 @@ function encode(value: any, prefix: string, params: URLSearchParams) {
   if (typeof value === 'object') for (const [key, item] of Object.entries(value)) encode(item, prefix ? `${prefix}[${key}]` : key, params);
   else params.append(prefix, String(value));
 }
-export async function stripeRequest(path: string, method = 'GET', body: any = {}, key?: string) {
+export async function stripeRequest(path: string, method = 'GET', body: any = {}, key?: string, version = '2023-10-16') {
   const secret = Deno.env.get('STRIPE_SECRET_KEY') || Deno.env.get('APIKEY');
   if (!secret) throw new BillingError('BILLING_CONFIGURATION', 503);
   const params = new URLSearchParams(); encode(body, '', params);
   const response = await fetch(`https://api.stripe.com/v1/${path}${method === 'GET' && params.size ? '?' + params : ''}`, {
-    method, headers: { Authorization: `Bearer ${secret}`, 'Stripe-Version': '2023-10-16',
+    method, headers: { Authorization: `Bearer ${secret}`, 'Stripe-Version': version,
       ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}),
     }, body: method === 'POST' ? params.toString() : undefined, signal: AbortSignal.timeout(25000),
@@ -56,6 +56,13 @@ function tokenCount(price: any) {
 function subscriptionPrice(price: any) {
   if (!price.recurring || (!price.product.metadata?.bins && !price.product.metadata?.items)) throw new BillingError('BILLING_INVALID_PLAN');
 }
+function verifyDisplayedTotal(body: Record<string, any>, amount: number, currency: string) {
+  if (body.expectedAmount === undefined && body.expectedCurrency === undefined) return;
+  // A wallet's displayed total is an assertion, never the source of the charge amount.
+  if (!Number.isSafeInteger(body.expectedAmount) || body.expectedAmount !== amount || body.expectedCurrency !== currency) {
+    throw new BillingError('BILLING_OFFER_CHANGED', 409);
+  }
+}
 function subscriptionResult(sub: any) {
   const intent = sub.latest_invoice?.payment_intent;
   return { subscriptionId: sub.id, customerId: typeof sub.customer === 'string' ? sub.customer : sub.customer.id,
@@ -88,20 +95,108 @@ export async function fulfillTokens(ctx: Context, intent: any) {
   if (intent.status !== 'succeeded' || intent.amount_received !== Number(intent.metadata.amount) || intent.currency !== intent.metadata.currency || !Number.isSafeInteger(tokens) || tokens < 1) throw new BillingError('BILLING_PAYMENT_PENDING', 409);
   return await dbRpc(ctx, 'billing_credit_tokens', { p_actor: ctx.actor, p_receipt: intent.id, p_package: intent.metadata.packageId, p_tokens: tokens });
 }
+async function paymentCustomers(ctx: Context): Promise<string[]> {
+  return await dbRpc(ctx, 'billing_payment_customers_for_actor', { p_actor: ctx.actor }) || [];
+}
+async function paymentCustomer(ctx: Context) {
+  const reservation = await dbRpc(ctx, 'billing_reserve_payment_customer', { p_actor: ctx.actor });
+  if (reservation.customerId) return reservation.customerId;
+  const customer = await stripeRequest('customers', 'POST', { metadata: { actor: ctx.actor, userId: ctx.owner } }, `saved-customer:${reservation.id}`);
+  return dbRpc(ctx, 'billing_link_payment_customer', { p_actor: ctx.actor, p_customer: customer.id, p_reservation: reservation.id });
+}
+async function savedCard(ctx: Context, id: unknown, requireConsent = true) {
+  const method = await stripeRequest(`payment_methods/${requireId(id, 'pm')}`);
+  if (method.type !== 'card' || method.card?.wallet || !(await paymentCustomers(ctx)).includes(method.customer)
+    || (requireConsent && method.metadata?.boxbin_saved_actor !== ctx.actor)) throw new BillingError('BILLING_FORBIDDEN', 403);
+  return method;
+}
+async function savedPaymentsOperation(ctx: Context, body: Record<string, any>) {
+  if (body.operation === 'saved_payment_methods') {
+    const methods: any[] = [];
+    for (const customer of await paymentCustomers(ctx)) {
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const list = await stripeRequest('payment_methods', 'GET', { customer, type: 'card', limit: 100, starting_after: cursor });
+        for (const method of list.data) {
+          if (method.customer !== customer || method.card?.wallet || method.metadata?.boxbin_saved_actor !== ctx.actor) continue;
+          methods.push({ id: method.id, brand: method.card.brand, last4: method.card.last4, expMonth: method.card.exp_month, expYear: method.card.exp_year,
+            name: method.billing_details?.name || '', country: method.billing_details?.address?.country || '', postalCode: method.billing_details?.address?.postal_code || '' });
+        }
+        if (!list.has_more) break;
+        cursor = list.data.at(-1)?.id;
+        if (page === 9) throw new BillingError('BILLING_TOO_MANY_METHODS');
+      }
+    }
+    return { methods };
+  }
+  if (body.operation === 'authorize_saved_payment_method') {
+    const method = await savedCard(ctx, body.paymentMethodId);
+    return { paymentMethodId: method.id };
+  }
+  if (body.operation === 'forget_payment_method') {
+    const method = await savedCard(ctx, body.paymentMethodId);
+    // Do not detach: an active subscription may still require this card for renewals.
+    await stripeRequest(`payment_methods/${method.id}`, 'POST', { allow_redisplay: 'limited', metadata: { boxbin_saved_actor: '', boxbin_saved_at: '', boxbin_saved_terms: '' } }, undefined, '2024-06-20');
+    return { success: true };
+  }
+  if (body.operation === 'configure_token_payment_method') {
+    const intent = await stripeRequest(`payment_intents/${requireId(body.paymentIntentId, 'pi')}`);
+    if (intent.metadata?.actor !== ctx.actor || intent.metadata?.purpose !== 'boxbin_tokens') throw new BillingError('BILLING_FORBIDDEN', 403);
+    if (intent.status === 'succeeded') return { success: true };
+    if (!['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) throw new BillingError('BILLING_PAYMENT_PENDING', 409);
+    const method = body.savedPaymentMethodId ? await savedCard(ctx, body.savedPaymentMethodId) : null;
+    const save = body.savePaymentMethod === true && !method;
+    const customer = method?.customer || (save ? await paymentCustomer(ctx) : '');
+    await stripeRequest(`payment_intents/${intent.id}`, 'POST', { customer, setup_future_usage: save ? 'on_session' : '',
+      metadata: { boxbin_save_requested: save ? 'true' : 'false' } });
+    return { success: true };
+  }
+  if (body.operation === 'remember_payment_method') {
+    if (body.consent !== true) throw new BillingError('BILLING_CONSENT_REQUIRED');
+    let methodId: string, customer: string;
+    if (body.paymentIntentId) {
+      const intent = await stripeRequest(`payment_intents/${requireId(body.paymentIntentId, 'pi')}`);
+      if (intent.metadata?.actor !== ctx.actor || intent.metadata?.purpose !== 'boxbin_tokens' || intent.metadata?.boxbin_save_requested !== 'true'
+        || intent.status !== 'succeeded' || !intent.customer || !intent.setup_future_usage) throw new BillingError('BILLING_FORBIDDEN', 403);
+      methodId = requireId(intent.payment_method, 'pm'); customer = requireId(intent.customer, 'cus');
+    } else {
+      const sub = await ownedSubscription(ctx, body.subscriptionId);
+      // Access to a shared inventory's subscription is not consent to reuse
+      // the payer's card on another member's personal checkout.
+      if (sub.metadata?.actor ? sub.metadata.actor !== ctx.actor : ctx.actor !== ctx.owner) throw new BillingError('BILLING_FORBIDDEN', 403);
+      if (!['active', 'trialing'].includes(sub.status) || sub.pending_setup_intent || (sub.latest_invoice?.amount_due > 0 && sub.latest_invoice?.payment_intent?.status !== 'succeeded')) throw new BillingError('BILLING_PAYMENT_PENDING', 409);
+      methodId = requireId(typeof sub.default_payment_method === 'string' ? sub.default_payment_method : sub.default_payment_method?.id, 'pm');
+      customer = requireId(typeof sub.customer === 'string' ? sub.customer : sub.customer?.id, 'cus');
+    }
+    const method = await stripeRequest(`payment_methods/${methodId}`);
+    if (method.customer !== customer || method.type !== 'card' || method.card?.wallet) throw new BillingError('BILLING_FORBIDDEN', 403);
+    await dbRpc(ctx, 'billing_link_payment_customer', { p_actor: ctx.actor, p_customer: customer });
+    await stripeRequest(`payment_methods/${methodId}`, 'POST', { allow_redisplay: 'always', metadata: {
+      boxbin_saved_actor: ctx.actor, boxbin_saved_at: new Date().toISOString(), boxbin_saved_terms: 'checkout-reuse-v1',
+    } }, undefined, '2024-06-20');
+    return { success: true };
+  }
+  throw new BillingError('BILLING_INVALID');
+}
+
 const terminal = (sub: any) => ['canceled', 'incomplete_expired'].includes(sub.status);
 const sameOffer = (sub: any, payload: any) => sub.items.data[0].price.id === payload.planId && (sub.discount?.coupon?.id || null) === (payload.couponId || null);
 
 async function replayCheckout(ctx: Context, checkout: any) {
   const payload = checkout.payload;
   // Keep v1 parameters byte-for-byte equivalent for outstanding legacy keys.
-  const customer = await stripeRequest('customers', 'POST', { metadata: { actor: ctx.actor, userId: ctx.owner } }, `customer:${checkout.id}`);
-  await stripeRequest(`payment_methods/${payload.paymentMethodId}/attach`, 'POST', { customer: customer.id }, `attach:${checkout.id}`);
+  const customer = payload.version === 3 ? { id: payload.customerId }
+    : await stripeRequest('customers', 'POST', { metadata: { actor: ctx.actor, userId: ctx.owner } }, `customer:${checkout.id}`);
+  if (payload.version === 3) {
+    const method = await savedCard(ctx, payload.paymentMethodId, false);
+    if (method.customer !== customer.id) throw new BillingError('BILLING_FORBIDDEN', 403);
+  } else await stripeRequest(`payment_methods/${payload.paymentMethodId}/attach`, 'POST', { customer: customer.id }, `attach:${checkout.id}`);
   return stripeRequest('subscriptions', 'POST', {
     customer: customer.id,
     default_payment_method: payload.paymentMethodId,
     items: [{ price: payload.planId }], payment_behavior: 'default_incomplete',
     payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: ['card'] },
-    expand: payload.version === 2 ? ['latest_invoice.payment_intent', 'pending_setup_intent'] : ['latest_invoice.payment_intent'], coupon: payload.couponId || undefined,
+    expand: payload.version >= 2 ? ['latest_invoice.payment_intent', 'pending_setup_intent'] : ['latest_invoice.payment_intent'], coupon: payload.couponId || undefined,
     metadata: { actor: ctx.actor, userId: ctx.owner },
   }, `subscription:${checkout.id}`);
 }
@@ -156,12 +251,17 @@ async function createSubscription(ctx: Context, body: Record<string, any>) {
   const price = await priceById(body.planId); subscriptionPrice(price);
   if (price.unit_amount === 0) throw new BillingError('BILLING_INVALID_PLAN');
   requireId(body.paymentMethodId, 'pm');
+  let amount = price.unit_amount;
   if (body.couponId) {
     if (typeof body.couponId !== 'string' || body.couponId.length > 100) throw new BillingError('BILLING_INVALID_COUPON');
     const coupon = await stripeRequest(`coupons/${encodeURIComponent(body.couponId)}`);
     if (!coupon.valid || (coupon.currency && coupon.currency !== price.currency) || (coupon.applies_to?.products && !coupon.applies_to.products.includes(price.product.id))) throw new BillingError('BILLING_INVALID_COUPON');
+    amount = Math.max(0, amount - (coupon.percent_off ? Math.round(amount * coupon.percent_off / 100) : coupon.amount_off || 0));
   }
-  const payload = { version: 2, paymentMethodId: body.paymentMethodId, planId: price.id, couponId: body.couponId || null, billingDetails: body.billingDetails || {} };
+  verifyDisplayedTotal(body, amount, price.currency);
+  const remembered = body.savedPaymentMethodId ? await savedCard(ctx, body.savedPaymentMethodId) : null;
+  if (remembered && remembered.id !== body.paymentMethodId) throw new BillingError('BILLING_FORBIDDEN', 403);
+  const payload = { version: remembered ? 3 : 2, ...(remembered ? { customerId: remembered.customer } : {}), paymentMethodId: body.paymentMethodId, planId: price.id, couponId: body.couponId || null, billingDetails: body.billingDetails || {} };
   const local = await currentSubscription(ctx);
   if (local?.stripeSubscriptionId) {
     const result = await settleExisting(ctx, { id: local.stripeSubscriptionId }, payload);
@@ -190,8 +290,64 @@ async function createSubscription(ctx: Context, body: Record<string, any>) {
   return saveSubscription(ctx, sub, payload.billingDetails);
 }
 
-export async function billingOperation(ctx: Context, body: Record<string, any>) {
+export async function billingOperation(ctx: Context, body: Record<string, any>): Promise<any> {
   const op = body.operation;
+  if (['saved_payment_methods', 'authorize_saved_payment_method', 'forget_payment_method', 'configure_token_payment_method', 'remember_payment_method'].includes(op)) return savedPaymentsOperation(ctx, body);
+  if (op === 'prepare_native_checkout') {
+    if (!['tokens', 'subscription'].includes(body.kind)) throw new BillingError('BILLING_INVALID');
+    const requestId = requireId(body.requestId, 'req');
+    const price = await priceById(body.priceId);
+    if (price.unit_amount <= 0) throw new BillingError('BILLING_INVALID_PRICE');
+    let amount = price.unit_amount;
+    let couponId = '';
+    if (body.kind === 'tokens') tokenCount(price);
+    else {
+      subscriptionPrice(price);
+      if (body.couponCode) {
+        const validation = await billingOperation(ctx, { operation: 'validate_coupon', planId: price.id, couponCode: body.couponCode });
+        if (!validation.valid) throw new BillingError('BILLING_INVALID_COUPON');
+        const coupon = validation.coupon;
+        couponId = coupon.id;
+        amount = Math.max(0, amount - (coupon.percent_off ? Math.round(amount * coupon.percent_off / 100) : coupon.amount_off || 0));
+      }
+    }
+    const quote = { kind: body.kind, priceId: price.id, name: price.product.name, amount, originalAmount: price.unit_amount,
+      currency: price.currency, recurring: price.recurring || null, couponId, livemode: price.livemode === true };
+    if (body.kind === 'tokens') {
+      return { ...quote, ...await billingOperation(ctx, { operation: 'create_token_payment', packageId: price.id, requestId }) };
+    }
+    // Collect and authenticate a reusable card before creating the subscription.
+    // No subscription or invoice is created merely by opening PaymentSheet.
+    const remembered = body.savedPaymentMethodId ? await savedCard(ctx, body.savedPaymentMethodId) : null;
+    const setup = await stripeRequest('setup_intents', 'POST', {
+      ...(remembered ? { customer: remembered.customer } : {}), usage: 'off_session', payment_method_types: ['card'],
+      metadata: { actor: ctx.actor, purpose: 'boxbin_native_subscription', planId: price.id, couponId,
+        quotedAmount: amount, quotedCurrency: price.currency, savedPaymentMethodId: remembered?.id || '' },
+    }, `native-setup:${ctx.actor}:${requestId}`);
+    return { ...quote, setupIntentId: setup.id, clientSecret: setup.client_secret };
+  }
+  if (op === 'complete_native_subscription') {
+    const setup = await stripeRequest(`setup_intents/${requireId(body.setupIntentId, 'seti')}`);
+    if (setup.status !== 'succeeded' || setup.metadata?.actor !== ctx.actor || setup.metadata?.purpose !== 'boxbin_native_subscription') {
+      throw new BillingError('BILLING_FORBIDDEN', 403);
+    }
+    const price = await priceById(setup.metadata.planId); subscriptionPrice(price);
+    let amount = price.unit_amount;
+    if (setup.metadata.couponId) {
+      const validation = await billingOperation(ctx, { operation: 'validate_coupon', planId: price.id, couponCode: setup.metadata.couponId });
+      if (!validation.valid) throw new BillingError('BILLING_INVALID_COUPON');
+      const coupon = validation.coupon;
+      amount = Math.max(0, amount - (coupon.percent_off ? Math.round(amount * coupon.percent_off / 100) : coupon.amount_off || 0));
+    }
+    if (String(amount) !== setup.metadata.quotedAmount || price.currency !== setup.metadata.quotedCurrency) throw new BillingError('BILLING_OFFER_CHANGED', 409);
+    const paymentMethodId = requireId(typeof setup.payment_method === 'string' ? setup.payment_method : setup.payment_method?.id, 'pm');
+    const method = await stripeRequest(`payment_methods/${paymentMethodId}`);
+    const details = method.billing_details || {};
+    const result = await billingOperation(ctx, { operation: 'create_subscription', planId: price.id, couponId: setup.metadata.couponId || undefined,
+      paymentMethodId, ...(setup.metadata.savedPaymentMethodId ? { savedPaymentMethodId: setup.metadata.savedPaymentMethodId } : {}), billingDetails: body.savePaymentMethod === true ? { nameOnCard: details.name || '', email: details.email || '', address: details.address?.line1 || '',
+        city: details.address?.city || '', state: details.address?.state || '', zipCode: details.address?.postal_code || '', country: details.address?.country || '' } : {} });
+    return { ...result, paymentMethodId };
+  }
   if (op === 'plans') {
     const prices: any[] = []; let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
@@ -297,6 +453,7 @@ export async function billingOperation(ctx: Context, body: Record<string, any>) 
     await dbRpc(ctx, 'billing_token_balance', { p_actor: ctx.actor });
     const price = await priceById(body.packageId), tokens = tokenCount(price);
     if (price.unit_amount <= 0) throw new BillingError('BILLING_INVALID_PACKAGE');
+    verifyDisplayedTotal(body, price.unit_amount, price.currency);
     const intent = await stripeRequest('payment_intents', 'POST', { amount: price.unit_amount, currency: price.currency, payment_method_types: ['card'],
       metadata: { actor: ctx.actor, userId: ctx.owner, purpose: 'boxbin_tokens', packageId: price.id, tokens, amount: price.unit_amount, currency: price.currency },
     }, `tokens:${ctx.actor}:${requireId(body.requestId, 'req')}`);

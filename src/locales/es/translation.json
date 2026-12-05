@@ -1,4 +1,43 @@
 {
+  "savedPayment": {
+    "method": "Método de pago",
+    "newCard": "Usar otra tarjeta",
+    "save": "Guardar datos y tarjeta para próximas compras",
+    "secure": "Los datos de la tarjeta que ingreses se guardan en Stripe. Apple Pay se administra en Wallet.",
+    "unavailable": "Guardar tarjetas no está disponible por el momento. Puedes pagar sin guardarla.",
+    "nameOptional": "Nombre en la tarjeta (opcional)",
+    "renewal": "Esta tarjeta se usa para renovar tu suscripción. Guardarla para otras compras es opcional.",
+    "forget": "Dejar de recordar",
+    "forgetFailed": "No se pudo dejar de recordar esta tarjeta. Intenta de nuevo.",
+    "saveFailed": "El pago ya se completó, pero no pudimos guardar la tarjeta. Reintenta para guardarla sin volver a pagar."
+  },
+  "walletCheckout": {
+    "orCard": "O paga con tarjeta",
+    "tokens": "{{count}} tokens de BoxBin",
+    "renewal": "La suscripción se renueva automáticamente hasta que la canceles desde tu cuenta de BoxBin.",
+    "offerChanged": "El importe cambió. Cierra el pago y vuelve a seleccionar el plan o paquete para revisar el precio actualizado."
+  },
+  "nativePayments": {
+    "description": "Los datos de tarjeta se completan en la hoja de pago nativa y segura de Stripe.",
+    "opening": "Abriendo pago seguro…",
+    "continue": "Continuar con el pago nativo",
+    "unavailable": "El pago nativo no está disponible. Revisa la configuración de la app.",
+    "pending": "No pudimos confirmar el resultado. Reintenta para consultar el mismo pago antes de iniciar otro."
+},
+  "billingSheet": {
+    "securePurchase": "Compra en BoxBin",
+    "stripeSecure": "Pago seguro con Stripe",
+    "plansTitle": "Más espacio. Más posibilidades.",
+    "tokensTitle": "Haz más con BoxBin AI.",
+    "renewalNote": "Suscripción con renovación automática. Puedes cancelarla desde tu cuenta antes de la próxima renovación.",
+    "oneTime": "Pago único",
+    "oneTimeNote": "Compra única de tokens. Este paquete no genera una suscripción ni cargos recurrentes.",
+    "tokensBenefit": "Úsalos con BoxBin Copilot",
+
+    "close": "Cerrar",
+    "savedMethod": "Se utilizará tu método de pago guardado. Stripe calculará cualquier ajuste correspondiente al cambio de plan.",
+    "confirmUpgrade": "Confirmar cambio de plan"
+},
   "nativePortal": {
     "back": "Volver",
     "backToApp": "Volver a la app"

@@ -1,3 +1,7 @@
+import { useSavedPaymentChoice, SavedPaymentSelector, SavePaymentConsent } from './SavedPaymentChoice';
+import NativePurchaseCheckout from './NativePurchaseCheckout';
+import { useNativePaymentsAvailable } from '@/lib/nativePayments';
+import { useCheckoutActivity, useCheckoutCardStyle } from './CheckoutPresentation';
 import { CardElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -5,10 +9,11 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { v4 as uuid } from "uuid";
 import { useAuth } from "@/context/AuthContext";
-import { createStripePaymentIntent, creditPurchasedTokens } from "@/lib/stripe";
+import { createStripePaymentIntent, creditPurchasedTokens, billingRequest, rememberPaymentMethod } from "@/lib/stripe";
 import { useTranslation } from "react-i18next";
 import { usePaymentAvailability } from './usePaymentAvailability';
 import { Loader2 } from "lucide-react";
+import ExpressWalletCheckout, { type WalletConfirmation } from './ExpressWalletCheckout';
 
 type TokenCheckoutFormProps = {
   userId: string;
@@ -26,36 +31,47 @@ export default function TokenCheckoutForm({
   currency = "usd",
 }: TokenCheckoutFormProps) {
   const { t } = useTranslation();
+  const nativePayments = useNativePaymentsAvailable();
   const stripe = useStripe();
+  const cardStyle = useCheckoutCardStyle();
   const elements = useElements();
   const { currentUser } = useAuth();
 
   const unavailable = usePaymentAvailability();
   const busy = useRef(false);
+  const paymentChoice = useSavedPaymentChoice();
   const [loading, setLoading] = useState(false);
+  useCheckoutActivity(loading);
   const [error, setError] = useState<string | null>(null);
   const [nameOnCard, setNameOnCard] = useState("");
 
   const formatPrice = (priceInCents: number) =>
     new Intl.NumberFormat(undefined, { style: "currency", currency }).format(priceInCents / 100);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!stripe || !elements || unavailable || busy.current) return;
+  const beginPayment = () => {
+    if (!stripe || !elements || unavailable || busy.current || paymentChoice.forgetting) return false;
     busy.current = true;
-
     setLoading(true);
     setError(null);
+    return true;
+  };
+  const finishPayment = () => { busy.current = false; setLoading(false); };
+  const pay = async (wallet?: WalletConfirmation) => {
+    if (!stripe || !elements) { finishPayment(); return; }
 
     try {
       if (!currentUser || currentUser.uid !== userId) throw new Error(t('inventory.sessionRequired'));
+      if (wallet) {
+        const submitted = await wallet.elements.submit();
+        if (submitted.error) throw submitted.error;
+      }
       const storageKey = `boxbin-token-payment:${currentUser.id}:${packageId}`;
       let pending: { requestId: string; paymentIntentId?: string; clientSecret?: string };
       try { pending = JSON.parse(localStorage.getItem(storageKey) || 'null') || { requestId: `req_${uuid().replace(/-/g, '')}` }; }
       catch { pending = { requestId: `req_${uuid().replace(/-/g, '')}` }; }
       localStorage.setItem(storageKey, JSON.stringify(pending));
       if (!pending.paymentIntentId || !pending.clientSecret) {
-        const intent = await createStripePaymentIntent(packageId, pending.requestId);
+        const intent = await createStripePaymentIntent(packageId, pending.requestId, wallet ? { amount: price, currency } : undefined);
         pending = { ...pending, ...intent };
         localStorage.setItem(storageKey, JSON.stringify(pending));
       }
@@ -67,42 +83,55 @@ export default function TokenCheckoutForm({
           localStorage.removeItem(storageKey);
           throw new Error(t('records.billingFailed'));
         }
-        const result = await stripe.confirmCardPayment(pending.clientSecret!, {
-          payment_method: { card: elements.getElement(CardElement)!, billing_details: { email: currentUser.email || '', name: nameOnCard || currentUser.displayName || '' } },
+        await billingRequest('configure_token_payment_method', { paymentIntentId: pending.paymentIntentId, savePaymentMethod: !wallet && paymentChoice.save && !paymentChoice.selected, savedPaymentMethodId: !wallet ? paymentChoice.selectedId || undefined : undefined });
+        if (wallet && (previous.paymentIntent?.amount !== price || previous.paymentIntent?.currency !== currency)) throw new Error(t('walletCheckout.offerChanged'));
+        const result = wallet ? await stripe.confirmPayment({ elements: wallet.elements, clientSecret: pending.clientSecret!,
+          confirmParams: { return_url: new URL('/tokensai', window.location.origin).href }, redirect: 'if_required',
+        }) : await stripe.confirmCardPayment(pending.clientSecret!, {
+          payment_method: paymentChoice.selected?.id || { card: elements.getElement(CardElement)!, billing_details: { email: currentUser.email || '', name: nameOnCard || currentUser.displayName || '' } },
         });
         if (result.error) throw result.error;
         if (result.paymentIntent?.status !== 'succeeded') throw new Error(t('records.paymentPending'));
       }
       try { await creditPurchasedTokens(pending.paymentIntentId!); }
       catch { throw new Error(t('records.creditPending')); }
+      if (!wallet && paymentChoice.save && !paymentChoice.selected) await rememberPaymentMethod({ paymentIntentId: pending.paymentIntentId! });
       localStorage.removeItem(storageKey);
       if ((window as any).ReactNativeWebView) {
         (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: 'TOKENS_PURCHASE_SUCCESS', tokens }));
       } else { window.location.href = '/home'; }
     } catch (err: any) {
-      setError(err?.message || t('records.billingFailed'));
+      const message = err?.message || t('records.billingFailed');
+      setError(message);
+      wallet?.event.paymentFailed({ reason: 'fail', message });
     } finally {
-      busy.current = false;
-      setLoading(false);
+      finishPayment();
     }
   };
 
+  if (nativePayments) return <NativePurchaseCheckout key={packageId} kind="tokens" priceId={packageId} />;
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="space-y-1.5">
+    <form onSubmit={event => { event.preventDefault(); if (beginPayment()) void pay(); }} className="space-y-4">
+      <ExpressWalletCheckout kind="tokens" productId={packageId} name={t('walletCheckout.tokens', { count: tokens })}
+        amount={price} currency={currency} disabled={loading || unavailable} onStart={beginPayment} onCancel={finishPayment} onConfirm={pay} />
+      <fieldset disabled={loading} className="min-w-0 space-y-4">
+      <SavedPaymentSelector choice={paymentChoice} disabled={loading} />
+      {!paymentChoice.selected && <div className="space-y-1.5">
         <Label htmlFor="nameOnCard" className="text-xs font-semibold text-slate-700">
-          {t("aiModals.nameOnCard", { defaultValue: "Name on Card" })}
+          {t('savedPayment.nameOptional')}
         </Label>
         <Input
           id="nameOnCard"
+          autoComplete="cc-name"
           value={nameOnCard}
           onChange={(e) => setNameOnCard(e.target.value)}
           placeholder="Jane Doe"
           className="h-9 text-xs rounded-xl border-slate-200"
         />
-      </div>
+      </div>}
 
-      <div className="p-3.5 border border-brand-100 rounded-xl bg-brand-50/60 text-xs">
+      <div className="checkout-token-order p-3.5 border border-brand-100 rounded-xl bg-brand-50/60 text-xs">
         <h4 className="font-bold text-slate-900 mb-2">
           {t("aiModals.orderSummary", { defaultValue: "Order Summary" })}
         </h4>
@@ -116,27 +145,19 @@ export default function TokenCheckoutForm({
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      {!paymentChoice.selected && <div className="space-y-1.5">
         <Label className="text-xs font-semibold text-slate-700">
           {t("aiModals.cardInformation", { defaultValue: "Card Information" })}
         </Label>
         <div className="p-3 border border-slate-200 rounded-xl bg-white shadow-2xs">
           <CardElement
-            options={{
-              style: {
-                base: {
-                  fontSize: "13px",
-                  color: "#1e293b",
-                  "::placeholder": {
-                    color: "#94a3b8",
-                  },
-                },
-              },
-            }}
+            options={{ style: cardStyle }}
           />
         </div>
-      </div>
+      </div>}
+      <SavePaymentConsent choice={paymentChoice} disabled={loading} />
 
+      </fieldset>
       {unavailable && <p role="alert" className="text-red-500 text-xs">{t("billingRecovery.unavailable")}</p>}
       {error && <p role="alert" className="text-red-500 text-xs">{error}</p>}
 
