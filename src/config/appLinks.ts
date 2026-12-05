@@ -9,6 +9,7 @@ export const ANDROID_APP_URL: string =
   'https://play.google.com/store/apps/details?id=com.navarroapps.boxbin';
 
 export const LEGAL_LINKS = {
+  iosEula: 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
   terms: 'https://boxbin.io/terms-of-service/',
   privacy: 'https://boxbin.io/privacy-policy/',
   support: 'https://boxbin.io/support/',

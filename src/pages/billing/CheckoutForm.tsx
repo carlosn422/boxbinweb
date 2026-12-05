@@ -1,4 +1,5 @@
 import ExternalCheckoutButton from './ExternalCheckoutButton';
+import BillingLegalLinks from './BillingLegalLinks';
 import { usesExternalCheckout, finishAppCheckout, checkoutReturnUrl } from '@/lib/externalCheckout';
 import { useSavedPaymentChoice, SavedPaymentSelector, SavePaymentConsent } from './SavedPaymentChoice';
 import NativePurchaseCheckout from './NativePurchaseCheckout';
@@ -207,6 +208,7 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
 
   return (
     <form onSubmit={event => { event.preventDefault(); if (beginPayment()) void pay(); }} noValidate={!!paidSubscription.current} className="min-w-0 space-y-6 break-words">
+      <BillingLegalLinks />
       <ExpressWalletCheckout kind="subscription" productId={planId} name={planName} amount={finalPrice} originalAmount={originalPrice}
         currency={currency} recurring={recurring} coupon={appliedCoupon?.coupon} disabled={loading || unavailable || couponLoading}
         onStart={beginPayment} onCancel={finishPayment} onConfirm={pay} />

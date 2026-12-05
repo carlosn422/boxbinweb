@@ -1315,6 +1315,10 @@
     "check": "Comprobar permiso",
     "close": "Cerrar configuración"
   },
+  "billingLegal": {
+    "iosEula": "Términos de uso de iOS (EULA)",
+    "privacy": "Política de privacidad"
+  },
   "externalCheckout": {
     "paymentsRestricted": "Las compras están desactivadas en este dispositivo. Revisa las restricciones de compras en Tiempo en pantalla.",
     "restrictionsUnavailable": "No pudimos comprobar los permisos de compra de este dispositivo. Inténtalo de nuevo o actualiza BoxBin.",

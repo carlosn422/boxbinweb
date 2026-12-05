@@ -1,4 +1,5 @@
 import ExternalCheckoutButton from './ExternalCheckoutButton';
+import BillingLegalLinks from './BillingLegalLinks';
 import { usesExternalCheckout, finishAppCheckout, checkoutReturnUrl } from '@/lib/externalCheckout';
 import { useSavedPaymentChoice, SavedPaymentSelector, SavePaymentConsent } from './SavedPaymentChoice';
 import NativePurchaseCheckout from './NativePurchaseCheckout';
@@ -117,6 +118,7 @@ export default function TokenCheckoutForm({
 
   return (
     <form onSubmit={event => { event.preventDefault(); if (beginPayment()) void pay(); }} className="space-y-4">
+      <BillingLegalLinks />
       <ExpressWalletCheckout kind="tokens" productId={packageId} name={t('walletCheckout.tokens', { count: tokens })}
         amount={price} currency={currency} disabled={loading || unavailable} onStart={beginPayment} onCancel={finishPayment} onConfirm={pay} />
       <fieldset disabled={loading} className="min-w-0 space-y-4">

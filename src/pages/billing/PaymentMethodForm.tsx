@@ -1,4 +1,5 @@
 import ExternalCheckoutButton from './ExternalCheckoutButton';
+import BillingLegalLinks from './BillingLegalLinks';
 import { usesExternalCheckout } from '@/lib/externalCheckout';
 import { useSavedPaymentChoice, SavePaymentConsent } from './SavedPaymentChoice';
 import { useCheckoutActivity, useCheckoutCardStyle } from './CheckoutPresentation';
@@ -72,6 +73,7 @@ export default function PaymentMethodForm({ onSuccess }: { onSuccess: () => void
 
   if (usesExternalCheckout()) return <ExternalCheckoutButton kind="payment-method" />;
   return <form onSubmit={submit} className="space-y-4 min-w-0">
+    <BillingLegalLinks />
     <p id="payment-card-help" className="text-sm text-slate-600">{t('billingRecovery.cardHelp')}</p>
     {!resume && <CardElement options={{ style: cardStyle }} className="p-3 border rounded-md bg-white" />}
     <SavePaymentConsent choice={paymentChoice} disabled={loading} subscription />
