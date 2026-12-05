@@ -44,7 +44,8 @@ function WalletButtons(props: Props) {
   const options = useMemo<StripeExpressCheckoutElementOptions>(() => ({
     buttonHeight: 48, buttonTheme: { applePay: 'black' },
     buttonType: { applePay: props.kind === 'subscription' ? 'subscribe' : 'buy' },
-    paymentMethods: { applePay: props.kind === 'subscription' && !agreement ? 'never' : 'auto', googlePay: 'never', link: 'never', paypal: 'never', amazonPay: 'never', klarna: 'never' },
+    // Offer Wallet setup too; Stripe still checks device, currency and domain eligibility.
+    paymentMethods: { applePay: props.kind === 'subscription' && !agreement ? 'never' : 'always', googlePay: 'never', link: 'never', paypal: 'never', amazonPay: 'never', klarna: 'never' },
     billingAddressRequired: true, emailRequired: true, business: { name: 'BoxBin' },
     layout: { maxColumns: 1, maxRows: 1, overflow: 'never' },
     ...(agreement ? { applePay: { recurringPaymentRequest: agreement } } : {}),

@@ -560,6 +560,9 @@ for (const width of [390, 1280]) {
     const legal = page.locator('[data-billing-legal]');
     await expect(legal.getByRole('link')).toHaveCount(2);
     await expect(legal.locator('summary')).toHaveCount(0);
+    const buy = page.locator('form button[type="submit"]');
+    const buyBox = await buy.boundingBox(), legalBox = await legal.boundingBox();
+    expect(legalBox!.y).toBeGreaterThanOrEqual(buyBox!.y + buyBox!.height);
     await expect(legal.getByRole('link', { name: en.billingLegal.termsShort })).toHaveAttribute('href', 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/');
     await page.screenshot({ path: info.outputPath('legal-documents.png'), fullPage: true });
     const popupPromise = page.waitForEvent('popup');

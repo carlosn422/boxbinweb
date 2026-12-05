@@ -208,7 +208,6 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
 
   return (
     <form onSubmit={event => { event.preventDefault(); if (beginPayment()) void pay(); }} noValidate={!!paidSubscription.current} className="min-w-0 space-y-6 break-words">
-      <BillingLegalLinks />
       <ExpressWalletCheckout kind="subscription" productId={planId} name={planName} amount={finalPrice} originalAmount={originalPrice}
         currency={currency} recurring={recurring} coupon={appliedCoupon?.coupon} disabled={loading || unavailable || couponLoading}
         onStart={beginPayment} onCancel={finishPayment} onConfirm={pay} />
@@ -297,6 +296,7 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
       <Button type="submit" className="w-full min-h-11 h-auto whitespace-normal" disabled={!stripe || loading || unavailable}>
         {loading ? t("subscription.checkout.processing") : paidSubscription.current ? t("billingRecovery.resume") : t("subscription.checkout.subscribe", { price: formatPrice(finalPrice) })}
       </Button>
+      <BillingLegalLinks />
     </form>
   );
 }
