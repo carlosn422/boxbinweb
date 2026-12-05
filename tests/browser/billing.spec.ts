@@ -558,13 +558,12 @@ for (const width of [390, 1280]) {
     await page.goto(`/app-checkout?kind=tokens&price=price_tokens&account=${owner}`);
     await page.locator('#nameOnCard').fill('Test Buyer');
     const legal = page.locator('[data-billing-legal]');
-    await expect(legal.getByRole('link')).toHaveCount(0); // Collapsed links are not exposed to assistive navigation.
-    await legal.locator('summary').click();
-    await expect(legal.getByText(en.billingLegal.browserHint)).toBeVisible();
-    await expect(legal.getByRole('link', { name: new RegExp(en.billingLegal.iosEula.replace(/[()]/g, '\\$&')) })).toHaveAttribute('href', 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/');
+    await expect(legal.getByRole('link')).toHaveCount(2);
+    await expect(legal.locator('summary')).toHaveCount(0);
+    await expect(legal.getByRole('link', { name: en.billingLegal.termsShort })).toHaveAttribute('href', 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/');
     await page.screenshot({ path: info.outputPath('legal-documents.png'), fullPage: true });
     const popupPromise = page.waitForEvent('popup');
-    await legal.getByRole('link', { name: new RegExp(en.billingLegal.privacy) }).click();
+    await legal.getByRole('link', { name: en.billingLegal.privacyShort }).click();
     const popup = await popupPromise;
     await expect(popup.getByRole('heading')).toHaveText('Privacy document');
     expect(await popup.evaluate(() => window.opener)).toBeNull();
@@ -593,8 +592,7 @@ test('legal reader requests preserve iOS checkout and report reader errors witho
   await page.goto('/billing');
   await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
   const legal = page.locator('[data-billing-legal]');
-  await legal.locator('summary').click();
-  await legal.getByRole('link', { name: new RegExp(en.billingLegal.privacy) }).click();
+  await legal.getByRole('link', { name: en.billingLegal.privacyShort }).click();
   await expect(legal.getByRole('alert')).toHaveText(en.billingLegal.failed);
   await expect(page).toHaveURL(/\/billing$/);
   await expect(page.getByRole('button', { name: en.externalCheckout.continue })).toBeVisible();
@@ -640,4 +638,59 @@ test('external plan upgrade preserves the selected tier and waits for explicit b
   await expect(page.getByRole('button', { name: en.billingSheet.confirmUpgrade, exact: true })).toBeVisible();
   expect(state.operations).not.toContain('upgrade_subscription');
   expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
+});
+
+for (const previousAccount of ['none', 'other']) {
+  test(`temporary checkout handoff signs in the app account with ${previousAccount} browser session`, async ({ page }) => {
+    const state = await billingPage(page, null);
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const access = `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: owner, role: 'authenticated', exp })).toString('base64url')}.handoff`;
+    await page.addInitScript(previous => {
+      for (const key of Object.keys(localStorage).filter(key => /^sb-.*-auth-token$/.test(key))) {
+        if (previous === 'none') localStorage.removeItem(key);
+        else { const session = JSON.parse(localStorage.getItem(key)!); session.user.id = '22222222-2222-4222-8222-222222222222'; localStorage.setItem(key, JSON.stringify(session)); }
+      }
+    }, previousAccount);
+    let consumed = 0;
+    await page.route('**/functions/v1/boxbin-checkout-handoff', async route => {
+      consumed++;
+      expect(route.request().postDataJSON()).toEqual({ operation: 'consume', code: 'a'.repeat(64), checkout: { kind: 'subscription', account: owner, priceId: 'price_A' } });
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ checkout: { kind: 'subscription', account: owner, priceId: 'price_A' }, session: { userId: owner, access_token: access, refresh_token: 'handoff-browser-refresh' } }) });
+    });
+    await page.goto(`/app-checkout?kind=subscription&account=${owner}&price=price_A#checkout_code=${'a'.repeat(64)}`);
+    await expect(page.getByLabel('Test card')).toBeVisible();
+    await expect(page.getByText(en.externalCheckout.signIn, { exact: true })).toHaveCount(0);
+    expect(new URL(page.url()).hash).toBe('');
+    expect(consumed).toBe(1);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => /^sb-.*-auth-token$/.test(key))!)!).user.id)).toBe(owner);
+    expect(state.operations).not.toContain('create_subscription');
+  });
+}
+
+test('expired handoff keeps checkout blocked and directs back to the app for a new code', async ({ page }) => {
+  const state = await billingPage(page, null);
+  await page.route('**/functions/v1/boxbin-checkout-handoff', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'HANDOFF_EXPIRED' }) }));
+  await page.goto(`/app-checkout?kind=subscription&account=${owner}&price=price_A#checkout_code=${'b'.repeat(64)}`);
+  await expect(page.getByRole('alert')).toHaveText(en.externalCheckout.handoffExpired);
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('');
+  expect(state.operations).not.toContain('create_subscription');
+});
+
+test('iOS continue is followed directly by exactly Terms and Privacy links', async ({ page }, info) => {
+  await billingPage(page, null);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => { const w = window as any; w.__BOXBIN_EXTERNAL_CHECKOUT__ = true; w.ReactNativeWebView = { postMessage() {} }; });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  const section = page.locator('[data-external-checkout]');
+  await expect(section.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+  await expect(section.getByRole('link')).toHaveCount(2);
+  await expect(section.getByRole('link', { name: 'Terms', exact: true })).toBeVisible();
+  await expect(section.getByRole('link', { name: 'Privacy', exact: true })).toBeVisible();
+  await expect(section.locator('summary')).toHaveCount(0);
+  const button = await section.getByRole('button', { name: 'Continue', exact: true }).boundingBox();
+  const legal = await section.locator('[data-billing-legal]').boundingBox();
+  expect(legal!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
+  await page.screenshot({ path: info.outputPath('continue-terms-privacy.png'), fullPage: true });
 });

@@ -1,4 +1,5 @@
 import CheckoutPresentation from './CheckoutPresentation';
+import { completeCheckoutHandoff, hasCheckoutHandoff } from '@/lib/checkoutHandoff';
 import { useEffect, useState } from 'react';
 import { Elements } from '@stripe/react-stripe-js';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +20,19 @@ export default function AppCheckoutPage() {
   const [request] = useState(() => parseAppCheckout(window.location.search));
   const [catalog, setCatalog] = useState<any[] | null>(null), [error, setError] = useState(false), [attempt, setAttempt] = useState(0);
   const [switching, setSwitching] = useState(false);
-  const authorized = !!request && currentUser?.id === request.account;
+  const [handoff, setHandoff] = useState<'pending' | 'done' | 'failed'>(hasCheckoutHandoff ? 'pending' : 'done');
+  const authorized = handoff === 'done' && !!request && currentUser?.id === request.account;
+  useEffect(() => {
+    if (!hasCheckoutHandoff || !request || isReactNativeWebView()) return;
+    let alive = true;
+    void completeCheckoutHandoff(request).then(async () => {
+      await refreshUser();
+      if (alive) setHandoff('done');
+    }).catch(() => { if (alive) setHandoff('failed'); });
+    return () => { alive = false; };
+    // The initial request is immutable; the completion promise is shared across StrictMode mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
   useEffect(() => { if (!request || isReactNativeWebView()) return; if (authorized) clearAppCheckout(); else rememberAppCheckout(); }, [request, authorized]);
   useEffect(() => {
     if (!authorized || !request || !['tokens', 'subscription'].includes(request.kind)) return;
@@ -30,6 +43,8 @@ export default function AppCheckoutPage() {
   if (isReactNativeWebView()) return <p role="alert" className="p-6">{t('externalCheckout.updateRequired')}</p>;
   if (!request) return <p role="alert" className="p-6">{t('externalCheckout.invalid')}</p>;
   const returnLink = <a href="/checkout-return" className="underline text-sm" onClick={clearAppCheckout}>{t('externalCheckout.return')}</a>;
+  if (handoff === 'pending') return <main className="max-w-lg mx-auto p-6 space-y-4 text-center"><p role="status">{t('externalCheckout.signingIn')}</p>{returnLink}</main>;
+  if (handoff === 'failed') return <main className="max-w-lg mx-auto p-6 space-y-4 text-center"><p role="alert">{t('externalCheckout.handoffExpired')}</p>{returnLink}</main>;
   if (!currentUser) return <><div className="p-4 text-center bg-amber-50"><p>{t('externalCheckout.signIn')}</p>{returnLink}</div><LoginPage /></>;
   if (!authorized) return <main className="max-w-lg mx-auto p-6 space-y-4">
     <p role="alert">{t('externalCheckout.wrongAccount')}</p>

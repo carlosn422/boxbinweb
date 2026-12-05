@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { ChevronDown, ExternalLink, FileText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LEGAL_LINKS } from '@/config/appLinks';
 import { isReactNativeWebView } from '@/lib/nativeApp';
@@ -36,17 +35,13 @@ export default function BillingLegalLinks() {
     try { bridge.ReactNativeWebView!.postMessage(JSON.stringify({ type: 'OPEN_LEGAL_DOCUMENT', document, requestId: request.current })); }
     catch { clearTimeout(timer.current); setError('billingLegal.failed'); }
   };
-  return <details className="billing-legal" data-billing-legal>
-    <summary><ShieldCheck size={16} aria-hidden /><span>{t('billingLegal.title')}</span><ChevronDown size={16} className="billing-legal-chevron" aria-hidden /></summary>
-    <div className="billing-legal-content">
-      <p>{t(isReactNativeWebView() ? 'billingLegal.nativeHint' : 'billingLegal.browserHint')}</p>
-      {(['privacy', 'terms', 'iosEula'] as const).map(document => <a key={document} href={LEGAL_LINKS[document]}
+  return <div className="billing-legal" data-billing-legal>
+    <nav aria-label={t('billingLegal.title')}>
+      {(['iosEula', 'privacy'] as const).map(document => <a key={document} href={LEGAL_LINKS[document]}
         target="_blank" rel="noopener noreferrer" onClick={event => open(event, document)}>
-        <FileText size={18} aria-hidden />
-        <span><strong>{t(`billingLegal.${document}`)}</strong><small>{t(`billingLegal.${document}Description`)}</small></span>
-        <ExternalLink size={15} aria-hidden />
+        {t(document === 'iosEula' ? 'billingLegal.termsShort' : 'billingLegal.privacyShort')}
       </a>)}
-      {error && <p role="alert" className="billing-legal-error">{t(error)}</p>}
-    </div>
-  </details>;
+    </nav>
+    {error && <p role="alert" className="billing-legal-error">{t(error)}</p>}
+  </div>;
 }

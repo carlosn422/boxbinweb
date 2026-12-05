@@ -7,6 +7,10 @@ verify_jwt = false
 [functions.boxbin-billing]
 verify_jwt = false
 
+# Creation verifies the app JWT; consumption requires a short-lived single-use code.
+[functions.boxbin-checkout-handoff]
+verify_jwt = false
+
 # Stripe authenticates events with its webhook signature, not a Supabase JWT.
 [functions.boxbin-billing-webhook]
 verify_jwt = false

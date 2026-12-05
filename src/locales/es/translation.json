@@ -1316,6 +1316,8 @@
     "close": "Cerrar configuración"
   },
   "billingLegal": {
+    "termsShort": "Términos",
+    "privacyShort": "Privacidad",
     "title": "Términos y privacidad",
     "terms": "Términos de BoxBin",
     "privacyDescription": "Cómo BoxBin utiliza y protege tu información.",
@@ -1329,12 +1331,14 @@
     "privacy": "Política de privacidad"
   },
   "externalCheckout": {
+    "signingIn": "Abriendo el checkout con tu cuenta de BoxBin…",
+    "handoffExpired": "Este enlace caducó o ya se utilizó. Vuelve a BoxBin y pulsa Continuar de nuevo.",
     "paymentsRestricted": "Las compras están desactivadas en este dispositivo. Revisa las restricciones de compras en Tiempo en pantalla.",
     "restrictionsUnavailable": "No pudimos comprobar los permisos de compra de este dispositivo. Inténtalo de nuevo o actualiza BoxBin.",
     "title": "Pago en BoxBin",
     "description": "Continuarás en Safari para pagar con tarjeta o Apple Pay. Después puedes volver a BoxBin.",
-    "continue": "Continuar en Safari",
-    "opening": "Abriendo Safari…",
+    "continue": "Continuar",
+    "opening": "Abriendo…",
     "failed": "No pudimos abrir o cargar el pago. Inténtalo de nuevo.",
     "updateRequired": "Actualiza BoxBin para continuar con el pago en Safari.",
     "signIn": "Inicia sesión con la misma cuenta que usas en la app. Conservaremos el producto seleccionado.",

@@ -10,7 +10,7 @@ import { Toaster } from 'sonner';
 function AppContent() {
   const { loading } = useAuth();
   const returningFromCheckout = window.location.pathname === '/checkout-return';
-  const [intro, setIntro] = useState(() => !isReactNativeWebView() && !returningFromCheckout);
+  const [intro, setIntro] = useState(() => !isReactNativeWebView() && !returningFromCheckout && window.location.pathname !== '/app-checkout');
   const finishIntro = useCallback(() => setIntro(false), []);
 
   return (

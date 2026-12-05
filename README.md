@@ -184,8 +184,11 @@ the merchant's country setting alone does not establish customer eligibility.
 
 The bridge passes only kind, selected price and authenticated actor ID. It never
 passes access/refresh tokens or Stripe client secrets into the external URL.
-Safari uses its own authenticated session; if needed, the user signs in with the
-same account. `/app-checkout` blocks payment if the account differs and retains
+The authenticated app requests a two-minute, single-use checkout code. Safari
+consumes it through `boxbin-checkout-handoff` and receives its own session for
+the same user without another sign-in. Only the SHA-256 code hash is stored;
+the URL fragment is scrubbed before checkout renders. Invalid/expired codes
+require returning to the app to tap Continue again. `/app-checkout` blocks payment if the account differs and retains
 the selected product through the existing `/home` OAuth callback. Catalog amounts
 come from the server, and payment creation/confirmation/fulfillment retain their
 existing idempotent recovery behavior.
@@ -208,3 +211,10 @@ testing; browser fixtures and mocked native calls are not App Review approval.
 Official references (checked 2026-12-05):
 - Apple App Review Guidelines 3.1.1(a): https://developer.apple.com/app-store/review/guidelines/#in-app-purchase
 - Stripe digital-goods checkout and Safari flow: https://docs.stripe.com/mobile/digital-goods/custom-checkout
+
+Checkout handoff deployment: apply `202612050001_checkout_handoffs.sql` and deploy
+`boxbin-checkout-handoff` before publishing the web and installing the app update.
+Only service_role can issue/consume codes; account/product binding and consumption
+are atomic. Session responses use no-store and are never logged. Unverified email
+or verified MFA accounts cannot use this email-based handoff. No Stripe charges
+are created by handoff. Tests: `node --test tests/checkout-handoff.test.cjs`.
