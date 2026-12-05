@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setup, owner } from './records-fixture';
 
-async function nativePortal(page: Page) {
-  await setup(page);
+async function nativePortal(page: Page, seedSession = true) {
+  await setup(page, { seedSession });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     const messages: { type: string }[] = [];
@@ -12,6 +12,33 @@ async function nativePortal(page: Page) {
     });
   });
   await page.route('**/functions/v1/boxbin-billing', route => route.fulfill({ contentType: 'application/json', body: '[]' }));
+}
+
+for (const path of ['/tokens-ai', '/billing']) {
+  test(`native portal initializes its own full session and retains it after reload on ${path}`, async ({ page }, info) => {
+    // No localStorage fixture seed: the real login-by-token route must establish
+    // a session through Supabase, as the app does without auth injection.
+    await nativePortal(page, false);
+    const token = `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: owner, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.test`;
+    await page.goto(`/login-by-token?token=${encodeURIComponent(token)}&refresh_token=fixture&url=${encodeURIComponent(path)}`);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(path);
+    const readSession = () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find(key => /^sb-.+-auth-token$/.test(key));
+      const session = key ? JSON.parse(localStorage.getItem(key) || 'null') : null;
+      return { actor: session?.user?.id, expiresAt: session?.expires_at, hasRefresh: !!session?.refresh_token };
+    });
+    await expect.poll(readSession).toMatchObject({ actor: owner, hasRefresh: true });
+    const before = await readSession();
+    expect(before.expiresAt).toBeGreaterThan(Date.now() / 1000);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Back to the app', exact: true })).toBeVisible();
+    if (path === '/billing') await expect(page.getByRole('heading', { name: 'No Plans Available' })).toBeVisible();
+    else await expect(page.locator('h1')).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(path);
+    expect(await readSession()).toEqual(before);
+    await expect(page.getByText('Welcome back', { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('portal-after-return.png'), fullPage: true });
+  });
 }
 
 test('native portal skips the splash and Back closes the app screen instead of navigating web history', async ({ page }) => {

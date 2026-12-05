@@ -4,15 +4,16 @@ export const en = JSON.parse(readFileSync('src/locales/en/translation.json', 'ut
 export const owner = '11111111-1111-4111-8111-111111111111';
 export const timestamp = '2026-11-18T12:00:00Z';
 
-export async function setup(page: Page) {
+export async function setup(page: Page, options: { seedSession?: boolean } = {}) {
   const env = existsSync('.env') ? readFileSync('.env', 'utf8') : '';
   const url = env.match(/^VITE_SUPABASE_URL=(.*)$/m)?.[1]?.trim().replace(/^['"]|['"]$/g, '') || 'https://xfqmknrtozlxoscotcqa.supabase.co';
   const user = { id: owner, email: 'inventory@example.test', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: timestamp };
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const token = `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: owner, role: 'authenticated', exp })).toString('base64url')}.test`;
-  await page.addInitScript(({ key, session }) => {
-    localStorage.setItem('lang', 'en'); localStorage.setItem(key, JSON.stringify(session));
-  }, { key: `sb-${new URL(url).hostname.split('.')[0]}-auth-token`, session: { user, access_token: token, refresh_token: 'fixture', expires_at: exp, expires_in: 3600, token_type: 'bearer' } });
+  await page.addInitScript(({ key, session, seed }) => {
+    localStorage.setItem('lang', 'en');
+    if (seed) localStorage.setItem(key, JSON.stringify(session));
+  }, { key: `sb-${new URL(url).hostname.split('.')[0]}-auth-token`, seed: options.seedSession !== false, session: { user, access_token: token, refresh_token: 'fixture', expires_at: exp, expires_in: 3600, token_type: 'bearer' } });
   const rows: Record<string, any[]> = { bins: [], items: [], locations: [], qrcodes: [], shared_access: [] };
   const state = { rows, fail: '', writes: [] as any[] };
   await page.route('**/*', async route => {
