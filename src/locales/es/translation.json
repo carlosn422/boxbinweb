@@ -1314,5 +1314,21 @@
     "settings": "Abre los permisos de este sitio en la barra de direcciones y permite el micrófono. Si tu navegador no permite comprobar el permiso, usa uno compatible para las llamadas.",
     "check": "Comprobar permiso",
     "close": "Cerrar configuración"
+  },
+  "externalCheckout": {
+    "title": "Pago en BoxBin",
+    "description": "Continuarás en Safari para pagar con tarjeta o Apple Pay. Después puedes volver a BoxBin.",
+    "continue": "Continuar en Safari",
+    "opening": "Abriendo Safari…",
+    "failed": "No pudimos abrir o cargar el pago. Inténtalo de nuevo.",
+    "updateRequired": "Actualiza BoxBin para continuar con el pago en Safari.",
+    "signIn": "Inicia sesión con la misma cuenta que usas en la app. Conservaremos el producto seleccionado.",
+    "wrongAccount": "Esta sesión pertenece a otra cuenta. Inicia sesión con la misma cuenta de la app para continuar.",
+    "switchAccount": "Cambiar de cuenta",
+    "invalid": "El enlace de pago no es válido. Regresa a BoxBin e inténtalo de nuevo.",
+    "unavailable": "Este producto ya no está disponible. Regresa a BoxBin y selecciona otro.",
+    "return": "Volver a BoxBin",
+    "returnDescription": "Al volver, BoxBin consultará el estado actualizado de tu suscripción y tus tokens.",
+    "returnFallback": "Si el botón no abre la app, ábrela manualmente. No necesitas pagar otra vez."
   }
 }

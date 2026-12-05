@@ -56,8 +56,9 @@ export default tseslint.config({
 
 ## Native Stripe checkout (Binventory)
 
-The web paywall delegates new paid subscriptions and token purchases to the app
-when `__BOXBIN_NATIVE_PAYMENTS__.version === 1`. The request contains the product
+On supported Android binaries, the web paywall delegates new paid subscriptions
+and token purchases when `__BOXBIN_NATIVE_PAYMENTS__.version === 1`. iOS now uses
+the external-browser flow below, including card payments and plan upgrades. The request contains the product
 ID and authenticated user ID, never a client-supplied amount or card details.
 Safari and older app binaries retain the web checkout. Existing subscription
 upgrades and payment-method maintenance retain their current web flows.
@@ -171,3 +172,39 @@ native SDK calls are mocked: verify sandbox payment/authentication, opting in/ou
 subsequent reuse and Stripe metadata on a real device before production release.
 
 Reference: https://docs.stripe.com/payments/save-and-reuse
+
+## iOS US storefront: external checkout (2026-12-05)
+
+The iOS app keeps the product-selection paywall in its WebView. Card entry,
+Apple Pay, paid plan changes and payment-method recovery open `my.boxbin.app`
+in the external browser through React Native `Linking.openURL`; no iOS
+PaymentSheet is invoked. This is the selected flow for US-only distribution.
+The app must be limited to the United States storefront in App Store Connect;
+the merchant's country setting alone does not establish customer eligibility.
+
+The bridge passes only kind, selected price and authenticated actor ID. It never
+passes access/refresh tokens or Stripe client secrets into the external URL.
+Safari uses its own authenticated session; if needed, the user signs in with the
+same account. `/app-checkout` blocks payment if the account differs and retains
+the selected product through the existing `/home` OAuth callback. Catalog amounts
+come from the server, and payment creation/confirmation/fulfillment retain their
+existing idempotent recovery behavior.
+
+Successful server synchronization leads to `/checkout-return` with a user-tapped
+`boxbin://billing-return` button. The registered app scheme returns to Home, which
+loads server state; manually foregrounding the app also refreshes the open portal.
+Neither a callback nor a query parameter grants tokens or marks an invoice paid.
+Cancellation can use the same return link without making a purchase. An older
+iOS binary lacking the external bridge shows an update message, not embedded
+card entry. Desktop/mobile-browser checkout and Android keep their existing paths.
+
+Publish the web update and install the matching Binventory update on the Mac mini.
+There is no SQL migration or Edge Function change for this routing adjustment.
+No native Apple Pay certificate/capability is required by this browser flow.
+The SDK and earlier native operations remain available for existing non-iOS flows.
+A real iPhone/Safari/Stripe payment and bank-authentication challenge still need
+testing; browser fixtures and mocked native calls are not App Review approval.
+
+Official references (checked 2026-12-05):
+- Apple App Review Guidelines 3.1.1(a): https://developer.apple.com/app-store/review/guidelines/#in-app-purchase
+- Stripe digital-goods checkout and Safari flow: https://docs.stripe.com/mobile/digital-goods/custom-checkout

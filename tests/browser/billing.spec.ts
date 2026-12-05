@@ -461,3 +461,104 @@ test('native checkout forwards explicit save consent instead of opening before t
   await page.getByRole('button', { name: en.nativePayments.continue, exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__nativeMessages.find((message: any) => message.type === 'NATIVE_CHECKOUT_REQUEST')?.savePaymentMethod)).toBe(true);
 });
+
+for (const kind of ['subscription', 'tokens'] as const) {
+  test(`iOS ${kind} selects in WebView but opens external checkout without collecting or charging a card`, async ({ page }) => {
+    const state = await billingPage(page, null);
+    if (kind === 'tokens') state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: 'Tokens' } }];
+    await page.addInitScript(() => {
+      const w = window as any; w.__externalRequests = [];
+      w.__BOXBIN_EXTERNAL_CHECKOUT__ = true;
+      w.__BOXBIN_NATIVE_PAYMENTS__ = { version: 1 }; // An older cached capability must not win.
+      w.ReactNativeWebView = { postMessage: (message: string) => {
+        const data = JSON.parse(message); w.__externalRequests.push(data);
+        if (data.type === 'EXTERNAL_CHECKOUT_REQUEST') window.dispatchEvent(new CustomEvent('boxbin:external-checkout-result', { detail: { requestId: data.requestId, status: 'opened' } }));
+      } };
+    });
+    await page.goto(kind === 'tokens' ? '/tokensai' : '/billing');
+    await page.getByRole('button', { name: kind === 'tokens' ? en.tokens.selectPackageBtn : en.subscription.selectPlan, exact: true }).click();
+    await expect(page.getByLabel('Test card')).toHaveCount(0);
+    await page.getByRole('button', { name: en.externalCheckout.continue }).click();
+    const request = await page.evaluate(() => (window as any).__externalRequests.find((r: any) => r.type === 'EXTERNAL_CHECKOUT_REQUEST'));
+    expect(request).toMatchObject({ kind, userId: owner, priceId: kind === 'tokens' ? 'price_tokens' : 'price_A' });
+    expect(state.requests.every(r => ['plans', 'saved_payment_methods'].includes(r.operation))).toBe(true);
+    expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
+  });
+}
+
+test('an older iOS binary cannot fall back to charging inside its WebView', async ({ page }) => {
+  await billingPage(page, null);
+  await page.addInitScript(() => {
+    (window as any).ReactNativeWebView = { postMessage() {} };
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' });
+  });
+  await page.goto('/billing');
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  await page.getByRole('button', { name: en.externalCheckout.continue }).click();
+  await expect(page.getByRole('alert')).toHaveText(en.externalCheckout.updateRequired);
+});
+
+test('external checkout rejects a browser signed into a different account before displaying payment methods', async ({ page }) => {
+  const state = await billingPage(page, null);
+  await page.goto('/app-checkout?kind=subscription&price=price_A&account=other-account');
+  await expect(page.getByRole('alert')).toHaveText(en.externalCheckout.wrongAccount);
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  expect(state.operations).toEqual([]);
+});
+
+test('external checkout retains its selected product through login and the existing home OAuth callback', async ({ page }) => {
+  await billingPage(page, null);
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('test-first-visit')) {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('sb-') && key.endsWith('-auth-token')) localStorage.removeItem(key);
+      sessionStorage.setItem('test-first-visit', 'true');
+    }
+  });
+  const path = `/app-checkout?kind=subscription&price=price_A&account=${owner}`;
+  await page.goto(path);
+  await expect(page.getByText(en.externalCheckout.signIn)).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('boxbin-app-checkout')!).url)).toBe(path);
+  // The fixture establishes the signed-in session on the subsequent OAuth document.
+  await page.goto('/home');
+  await expect(page).toHaveURL(new RegExp('/app-checkout\\?kind=subscription'));
+  await expect(page.getByLabel('Test card')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Starter' })).toBeVisible();
+});
+
+test('external token checkout returns only after server credit, preserving one payment across retry', async ({ page }, info) => {
+  const state = await billingPage(page, null); state.creditFailure = true;
+  state.catalog = [{ id: 'price_tokens', unit_amount: 500, currency: 'usd', metadata: { tokens: '1000' }, product: { name: 'Tokens' } }];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/app-checkout?kind=tokens&price=price_tokens&account=${owner}`);
+  await expect(page.getByLabel('Test card')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('safari-boxbin-checkout.png'), fullPage: true });
+  await page.locator('button[type=submit]').click();
+  await expect(page.getByRole('alert')).toHaveText(en.records.creditPending);
+  await expect(page).toHaveURL(/app-checkout/);
+  state.creditFailure = false;
+  await page.locator('button[type=submit]').click();
+  await expect(page).toHaveURL(/\/checkout-return$/);
+  await expect(page.getByRole('link', { name: en.externalCheckout.return })).toHaveAttribute('href', 'boxbin://billing-return');
+  expect(state.operations.filter(op => op === 'create_token_payment')).toHaveLength(1);
+});
+
+test('iOS payment recovery opens the browser and never creates a SetupIntent inside the WebView', async ({ page }) => {
+  const state = await billingPage(page, 'past_due');
+  await page.addInitScript(() => { (window as any).__BOXBIN_EXTERNAL_CHECKOUT__ = true; (window as any).ReactNativeWebView = { postMessage() {} }; });
+  await page.goto('/subscription');
+  await page.getByRole('button', { name: en.billingRecovery.updateCard, exact: true }).first().click();
+  await expect(page.getByRole('button', { name: en.externalCheckout.continue })).toBeVisible();
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  expect(state.operations).not.toContain('setup_payment_method');
+});
+
+
+test('external plan upgrade preserves the selected tier and waits for explicit browser confirmation', async ({ page }) => {
+  const state = await billingPage(page, 'active');
+  state.catalog.push({ ...state.catalog[0], id: 'price_B', unit_amount: 2000, product: { name: 'Pro' } });
+  await page.goto(`/app-checkout?kind=manage&price=price_B&account=${owner}`);
+  await expect(page.getByRole('button', { name: en.billingSheet.confirmUpgrade, exact: true })).toBeVisible();
+  expect(state.operations).not.toContain('upgrade_subscription');
+  expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
+});

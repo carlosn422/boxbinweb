@@ -1,3 +1,5 @@
+import ExternalCheckoutButton from './ExternalCheckoutButton';
+import { usesExternalCheckout, openExternalCheckout, finishAppCheckout } from '@/lib/externalCheckout';
 import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
 import BillingPaywall from './BillingPaywall';
 import { isReactNativeWebView } from '@/lib/nativeApp';
@@ -59,7 +61,7 @@ import { AppDownloadBanner } from "@/components/layout/AppDownloadBanner";
 
 
 
-export default function ActiveSubscriptionPage() {
+export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initialUpgradePrice?: string } = {}) {
   const { t } = useTranslation();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
@@ -109,7 +111,7 @@ export default function ActiveSubscriptionPage() {
         subscription.userId
       );
       setSubscription(null);
-      window.location.reload();
+      if (!finishAppCheckout()) window.location.reload();
     } catch (error) {
       console.error("Error cancelling subscription:", error);
       setModalState({
@@ -151,6 +153,14 @@ export default function ActiveSubscriptionPage() {
     }
   }, [subscription?.price]);
 
+  const [initialUpgradeOpened, setInitialUpgradeOpened] = useState(false);
+  useEffect(() => {
+    if (!initialUpgradePrice || initialUpgradeOpened || !subscription?.stripeSubscriptionId || subscription.price == null || requiresPayment || ended) return;
+    setInitialUpgradeOpened(true); setShowUpgradeModal(true);
+    void fetchPlans();
+    setSelectedPlan(initialUpgradePrice);
+  }, [initialUpgradePrice, initialUpgradeOpened, subscription?.stripeSubscriptionId, subscription?.price, requiresPayment, ended, fetchPlans]);
+
   const handleUpgradeClick = () => {
     if (!subscription || ended) { navigate('/billing'); return; }
     if (requiresPayment) { setShowPaymentForm(true); return; }
@@ -163,6 +173,10 @@ export default function ActiveSubscriptionPage() {
 
     try {
       setUpgradingToPlan(newPriceId);
+      if (usesExternalCheckout()) {
+        await openExternalCheckout('manage', currentUser.id, newPriceId);
+        return;
+      }
       const result = await upgradeSubscription({
         subscriptionId: subscription.stripeSubscriptionId,
         newPriceId,
@@ -171,7 +185,7 @@ export default function ActiveSubscriptionPage() {
 
       console.log("Upgrade successful:", result);
       toast.success("¡Tu suscripción fue actualizada con éxito!");
-      window.location.reload();
+      if (!finishAppCheckout()) window.location.reload();
     } catch (error: any) {
       console.error("Error updating plan:", error);
       toast.error(billingErrorMessage(error));
@@ -790,7 +804,7 @@ export default function ActiveSubscriptionPage() {
                   })}
                 </div>}
 
-                {selectedPlan && (
+                {selectedPlan && plans.some(plan => plan.id === selectedPlan) && (
                   <CheckoutPresentation key={selectedPlan} title={t("subscription.checkoutTitle")} description={plans.find((p: any) => p.id === selectedPlan)?.product?.name} onDismiss={() => setSelectedPlan("")} busy={!!upgradingToPlan}>
                   <div className="checkout-upgrade-content mt-6 p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                     <h4 className="text-xs font-semibold text-slate-900 mb-3">
@@ -810,7 +824,7 @@ export default function ActiveSubscriptionPage() {
                     </Elements> : <div className="space-y-4">
                       <p className="text-lg font-semibold">{new Intl.NumberFormat(undefined, { style: "currency", currency: plans.find((p: any) => p.id === selectedPlan)?.currency || "usd" }).format((plans.find((p: any) => p.id === selectedPlan)?.unit_amount || 0) / 100)} / {t(`subscription.interval.${plans.find((p: any) => p.id === selectedPlan)?.recurring?.interval || "month"}`)}</p>
                       <p className="text-sm text-slate-600">{t("billingSheet.savedMethod")}</p>
-                      <Button className="w-full" disabled={!!upgradingToPlan} onClick={() => handleUpgradeToPlan(selectedPlan)}>{t(upgradingToPlan ? "subscription.checkout.processing" : "billingSheet.confirmUpgrade")}</Button>
+                      {usesExternalCheckout() ? <ExternalCheckoutButton kind="manage" priceId={selectedPlan} /> : <Button className="w-full" disabled={!!upgradingToPlan} onClick={() => handleUpgradeToPlan(selectedPlan)}>{t(upgradingToPlan ? "subscription.checkout.processing" : "billingSheet.confirmUpgrade")}</Button>}
                     </div>}
                   </div>
                   </CheckoutPresentation>

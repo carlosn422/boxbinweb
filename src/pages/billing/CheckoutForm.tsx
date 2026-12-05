@@ -1,3 +1,5 @@
+import ExternalCheckoutButton from './ExternalCheckoutButton';
+import { usesExternalCheckout, finishAppCheckout, checkoutReturnUrl } from '@/lib/externalCheckout';
 import { useSavedPaymentChoice, SavedPaymentSelector, SavePaymentConsent } from './SavedPaymentChoice';
 import NativePurchaseCheckout from './NativePurchaseCheckout';
 import ExpressWalletCheckout, { type WalletConfirmation } from './ExpressWalletCheckout';
@@ -162,7 +164,7 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
           paymentMethod.id, wallet ? { amount: finalPrice, currency } : undefined, !wallet ? paymentChoice.selectedId || undefined : undefined);
         if (result.setupClientSecret) {
           const setup = wallet ? await stripe.confirmSetup({ clientSecret: result.setupClientSecret,
-            confirmParams: { payment_method: paymentMethod.id, return_url: new URL('/subscription', window.location.origin).href }, redirect: 'if_required' })
+            confirmParams: { payment_method: paymentMethod.id, return_url: checkoutReturnUrl('/subscription') }, redirect: 'if_required' })
             : await stripe.confirmCardSetup(result.setupClientSecret, { payment_method: paymentMethod.id });
           if (setup.error) throw setup.error;
           if (setup.setupIntent?.status !== 'succeeded') throw new Error(t('records.paymentPending'));
@@ -176,7 +178,7 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
             if (invoice.paymentIntent?.amount !== finalPrice || invoice.paymentIntent?.currency !== currency) throw new Error(t('walletCheckout.offerChanged'));
           }
           const confirmation = wallet ? await stripe.confirmPayment({ clientSecret: result.clientSecret,
-            confirmParams: { payment_method: paymentMethod.id, return_url: new URL('/subscription', window.location.origin).href }, redirect: 'if_required' })
+            confirmParams: { payment_method: paymentMethod.id, return_url: checkoutReturnUrl('/subscription') }, redirect: 'if_required' })
             : await stripe.confirmCardPayment(result.clientSecret, { payment_method: paymentMethod.id });
           if (confirmation.error) throw confirmation.error;
           if (confirmation.paymentIntent?.status !== 'succeeded') throw new Error(t('records.paymentPending'));
@@ -189,6 +191,7 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
       if (!['active', 'trialing'].includes(saved.status)) throw new Error(t('records.paymentIncomplete'));
       if (!wallet && paymentChoice.save && !paymentChoice.selected) await rememberPaymentMethod({ subscriptionId: paidSubscription.current! });
       localStorage.removeItem(recoveryKey);
+      if (finishAppCheckout()) return;
       if ((window as any).ReactNativeWebView) {
         (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: 'SUBSCRIPTION_SUCCESS' }));
       } else { window.location.href = '/home'; }
@@ -199,6 +202,7 @@ export default function CheckoutForm({ userId, planId, originalPrice, currency =
     } finally { finishPayment(); }
   };
 
+  if (usesExternalCheckout()) return <ExternalCheckoutButton kind="subscription" priceId={planId} />;
   if (nativePayments) return <NativePurchaseCheckout key={planId} kind="subscription" priceId={planId} />;
 
   return (

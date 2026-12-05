@@ -1314,5 +1314,21 @@
     "settings": "Open this site’s permissions in the address bar and allow the microphone. If your browser cannot check permission, use a compatible browser for calls.",
     "check": "Check permission",
     "close": "Close settings"
+  },
+  "externalCheckout": {
+    "title": "BoxBin checkout",
+    "description": "Continue in Safari to pay with a card or Apple Pay. You can then return to BoxBin.",
+    "continue": "Continue in Safari",
+    "opening": "Opening Safari…",
+    "failed": "We could not open or load checkout. Please try again.",
+    "updateRequired": "Update BoxBin to continue checkout in Safari.",
+    "signIn": "Sign in with the same account you use in the app. We will keep your selected product.",
+    "wrongAccount": "This browser is signed into a different account. Use the same account as the app to continue.",
+    "switchAccount": "Switch account",
+    "invalid": "This checkout link is invalid. Return to BoxBin and try again.",
+    "unavailable": "This product is no longer available. Return to BoxBin and select another.",
+    "return": "Return to BoxBin",
+    "returnDescription": "When you return, BoxBin will fetch your updated subscription and token balance.",
+    "returnFallback": "If the button does not open the app, open it manually. You do not need to pay again."
   }
 }

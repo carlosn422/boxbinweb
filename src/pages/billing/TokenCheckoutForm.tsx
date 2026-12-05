@@ -1,3 +1,5 @@
+import ExternalCheckoutButton from './ExternalCheckoutButton';
+import { usesExternalCheckout, finishAppCheckout, checkoutReturnUrl } from '@/lib/externalCheckout';
 import { useSavedPaymentChoice, SavedPaymentSelector, SavePaymentConsent } from './SavedPaymentChoice';
 import NativePurchaseCheckout from './NativePurchaseCheckout';
 import { useNativePaymentsAvailable } from '@/lib/nativePayments';
@@ -86,7 +88,7 @@ export default function TokenCheckoutForm({
         await billingRequest('configure_token_payment_method', { paymentIntentId: pending.paymentIntentId, savePaymentMethod: !wallet && paymentChoice.save && !paymentChoice.selected, savedPaymentMethodId: !wallet ? paymentChoice.selectedId || undefined : undefined });
         if (wallet && (previous.paymentIntent?.amount !== price || previous.paymentIntent?.currency !== currency)) throw new Error(t('walletCheckout.offerChanged'));
         const result = wallet ? await stripe.confirmPayment({ elements: wallet.elements, clientSecret: pending.clientSecret!,
-          confirmParams: { return_url: new URL('/tokensai', window.location.origin).href }, redirect: 'if_required',
+          confirmParams: { return_url: checkoutReturnUrl('/tokensai') }, redirect: 'if_required',
         }) : await stripe.confirmCardPayment(pending.clientSecret!, {
           payment_method: paymentChoice.selected?.id || { card: elements.getElement(CardElement)!, billing_details: { email: currentUser.email || '', name: nameOnCard || currentUser.displayName || '' } },
         });
@@ -97,6 +99,7 @@ export default function TokenCheckoutForm({
       catch { throw new Error(t('records.creditPending')); }
       if (!wallet && paymentChoice.save && !paymentChoice.selected) await rememberPaymentMethod({ paymentIntentId: pending.paymentIntentId! });
       localStorage.removeItem(storageKey);
+      if (finishAppCheckout()) return;
       if ((window as any).ReactNativeWebView) {
         (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: 'TOKENS_PURCHASE_SUCCESS', tokens }));
       } else { window.location.href = '/home'; }
@@ -109,6 +112,7 @@ export default function TokenCheckoutForm({
     }
   };
 
+  if (usesExternalCheckout()) return <ExternalCheckoutButton kind="tokens" priceId={packageId} />;
   if (nativePayments) return <NativePurchaseCheckout key={packageId} kind="tokens" priceId={packageId} />;
 
   return (

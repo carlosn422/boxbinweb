@@ -9,14 +9,15 @@ import { Toaster } from 'sonner';
 
 function AppContent() {
   const { loading } = useAuth();
-  const [intro, setIntro] = useState(() => !isReactNativeWebView());
+  const returningFromCheckout = window.location.pathname === '/checkout-return';
+  const [intro, setIntro] = useState(() => !isReactNativeWebView() && !returningFromCheckout);
   const finishIntro = useCallback(() => setIntro(false), []);
 
   return (
     <>
       <div inert={intro} aria-hidden={intro || undefined}>
         <NativeAppBackButton />
-        {!loading && !intro && <Routes />}
+        {(!loading || returningFromCheckout) && !intro && <Routes />}
         <Toaster />
       </div>
       {intro && <LaunchIntro ready={!loading} onDone={finishIntro} />}

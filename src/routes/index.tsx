@@ -1,3 +1,5 @@
+import AppCheckoutPage, { CheckoutReturnPage } from '@/pages/billing/AppCheckoutPage';
+import { pendingAppCheckout } from '@/lib/externalCheckout';
 import { isReactNativeWebView } from '@/lib/nativeApp';
 // routes/index.tsx - ACTUALIZADO
 import { useAuth } from "@/context/AuthContext";
@@ -179,7 +181,14 @@ const HowItWorksRoute = () => {
   );
 };
 
+function HomeWithCheckoutResume() {
+  const pending = pendingAppCheckout();
+  return pending ? <Navigate to={pending} replace /> : <ProtectedRoute><HomeScreen /></ProtectedRoute>;
+}
+
 const router = createBrowserRouter([
+  { path: '/app-checkout', element: <AppCheckoutPage /> },
+  { path: '/checkout-return', element: <CheckoutReturnPage /> },
   {
     path: "/how-it-works",
     element: <HowItWorksRoute />,
@@ -232,9 +241,7 @@ const router = createBrowserRouter([
   {
     path: "/home",
     element: (
-      <ProtectedRoute>
-        <HomeScreen />
-      </ProtectedRoute>
+      <HomeWithCheckoutResume />
     ),
   },
   {
