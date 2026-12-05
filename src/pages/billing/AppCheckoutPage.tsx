@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { getStripePlans, stripePromise } from '@/lib/stripe';
 import { isReactNativeWebView } from '@/lib/nativeApp';
-import { clearAppCheckout, finishAppCheckout, parseAppCheckout, rememberAppCheckout } from '@/lib/externalCheckout';
+import { clearAppCheckout, finishAppCheckout, parseAppCheckout, rememberAppCheckout, returnToBoxBin } from '@/lib/externalCheckout';
 import LoginPage from '@/pages/auth/login';
 import CheckoutForm from './CheckoutForm';
 import TokenCheckoutForm from './TokenCheckoutForm';
@@ -42,7 +42,7 @@ export default function AppCheckoutPage() {
   }, [authorized, request, attempt]);
   if (isReactNativeWebView()) return <p role="alert" className="p-6">{t('externalCheckout.updateRequired')}</p>;
   if (!request) return <p role="alert" className="p-6">{t('externalCheckout.invalid')}</p>;
-  const returnLink = <a href="/checkout-return" className="underline text-sm" onClick={clearAppCheckout}>{t('externalCheckout.return')}</a>;
+  const returnLink = <a href="boxbin://billing-return" className="underline text-sm" onClick={clearAppCheckout}>{t('externalCheckout.return')}</a>;
   if (handoff === 'pending') return <main className="max-w-lg mx-auto p-6 space-y-4 text-center"><p role="status">{t('externalCheckout.signingIn')}</p>{returnLink}</main>;
   if (handoff === 'failed') return <main className="max-w-lg mx-auto p-6 space-y-4 text-center"><p role="alert">{t('externalCheckout.handoffExpired')}</p>{returnLink}</main>;
   if (!currentUser) return <><div className="p-4 text-center bg-amber-50"><p>{t('externalCheckout.signIn')}</p>{returnLink}</div><LoginPage /></>;
@@ -60,18 +60,18 @@ export default function AppCheckoutPage() {
   const plan = catalog?.find(item => item.id === request.priceId && item.unit_amount > 0 && (request.kind === 'tokens'
     ? !item.recurring && Number(item.metadata?.tokens) > 0 : item.recurring && (item.metadata?.bins !== undefined || item.metadata?.items !== undefined)));
   return <main className="max-w-lg mx-auto p-5 space-y-5">
-    <header className="flex items-center justify-between gap-4"><h1 className="text-xl font-semibold">{t('externalCheckout.title')}</h1>{returnLink}</header>
+    {!plan && <header className="flex items-center justify-between gap-4"><h1 className="text-xl font-semibold">{t('externalCheckout.title')}</h1>{returnLink}</header>}
     {request.kind === 'payment-method' ? <Elements stripe={stripePromise}><PaymentMethodForm onSuccess={() => { finishAppCheckout(); }} /></Elements>
       : error ? <div role="alert"><p>{t('externalCheckout.failed')}</p><Button onClick={() => setAttempt(value => value + 1)}>{t('subscription.tryAgain')}</Button></div>
       : !catalog ? <p role="status">{t('subscription.loading')}</p>
       : !plan ? <p role="alert">{t('externalCheckout.unavailable')}</p>
-      : <><h2 className="text-lg font-semibold">{plan.product?.name}</h2><CheckoutPresentation title={t('externalCheckout.title')} description={plan.product?.name}
-        onDismiss={() => { clearAppCheckout(); window.location.assign('/checkout-return'); }}
+      : <CheckoutPresentation desktopDialog title={t('externalCheckout.title')} description={plan.product?.name}
+        onDismiss={returnToBoxBin}
         summary={{ price: new Intl.NumberFormat(undefined, { style: 'currency', currency: plan.currency }).format(plan.unit_amount / 100),
           note: t(request.kind === 'tokens' ? 'billingSheet.oneTimeNote' : 'billingSheet.renewalNote') }}><Elements stripe={stripePromise}>
         {request.kind === 'tokens' ? <TokenCheckoutForm userId={currentUser.uid} packageId={plan.id} tokens={Number(plan.metadata.tokens)} price={plan.unit_amount} currency={plan.currency} />
           : <CheckoutForm userId={currentUser.uid} planId={plan.id} originalPrice={plan.unit_amount} currency={plan.currency} planName={plan.product?.name} recurring={plan.recurring} />}
-      </Elements></CheckoutPresentation></>}
+      </Elements></CheckoutPresentation>}
   </main>;
 }
 

@@ -1332,7 +1332,7 @@
   },
   "externalCheckout": {
     "signingIn": "Opening checkout with your BoxBin account…",
-    "handoffExpired": "This checkout link expired or was already used. Return to BoxBin and tap Continue again.",
+    "handoffExpired": "This checkout link expired or was already used. Return to BoxBin and open checkout again.",
     "paymentsRestricted": "Purchases are disabled on this device. Check the purchase restrictions in Screen Time.",
     "restrictionsUnavailable": "We could not check this device's purchase permissions. Try again or update BoxBin.",
     "title": "BoxBin checkout",

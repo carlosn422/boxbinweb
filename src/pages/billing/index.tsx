@@ -1,3 +1,5 @@
+import { usesExternalCheckout } from '@/lib/externalCheckout';
+import { useExternalCheckoutLaunch } from './useExternalCheckoutLaunch';
 import BillingPaywall from './BillingPaywall';
 import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
 import { isReactNativeWebView } from '@/lib/nativeApp';
@@ -57,6 +59,12 @@ export default function BillingPage() {
   const [subscription, setSubscription] = useState<Record<string, any> | null>(null);
   const [plans, setPlans] = useState<any[]>([]);
   const [selectedPlan, setSelectedPlan] = useState<string>("");
+  const external = useExternalCheckoutLaunch();
+  const selectOffer = (id: string) => {
+    if (usesExternalCheckout() && plans.some(offer => offer.id === id && offer.unit_amount > 0)) {
+      void external.open('subscription', id);
+    } else setSelectedPlan(id);
+  };
   const [loading, setLoading] = useState(true);
   const [isLoadingPlans, setIsLoadingPlans] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -375,13 +383,14 @@ export default function BillingPage() {
                 {t("subscription.noPlansSubtitle")}
               </p>
             </div>
-          ) : compactPaywall ? (
+          ) : compactPaywall ? (<>
+            {external.error && <p role="alert" className="text-sm text-red-600">{external.error}</p>}
             <BillingPaywall title={t('billingSheet.plansTitle')} subtitle={t('subscription.heroSubtitle')}
-              selected={selectedPlan} onSelect={setSelectedPlan} selectLabel={t('subscription.selectPlan')} footnote={t('subscription.cancelAnytime')}
+              selected={external.opening || selectedPlan} disabled={!!external.opening} onSelect={selectOffer} selectLabel={t('subscription.selectPlan')} footnote={t('subscription.cancelAnytime')}
               offers={availablePlans.map(plan => ({ id: plan.id, name: planName(plan), price: formatPrice(plan.unit_amount || 0, plan.currency), interval: t(`subscription.interval.${planInterval(plan)}`),
                 detail: planDescription(plan) || t(`subscription.billed.${planInterval(plan)}`),
                 benefits: [t('subscription.planSummary', { bins: plan.metadata?.bins || '—', items: plan.metadata?.items || '—' }), t('subscription.qrLabels'), t('subscription.cloudBackup')],
-              }))} />
+              }))} /></>
           ) : (
             <div
               className={`grid gap-4 grid-cols-1 ${
@@ -408,7 +417,7 @@ export default function BillingPage() {
                 return (
                   <div
                     key={plan.id}
-                    onClick={() => setSelectedPlan(plan.id)}
+                    onClick={() => selectOffer(plan.id)}
                     className={`group relative min-w-0 rounded-xl border p-4 sm:p-5 cursor-pointer transition-all flex flex-col justify-between ${
                       isSelected
                         ? "border-slate-900 ring-2 ring-slate-900 bg-slate-50/40 shadow-sm"
@@ -557,7 +566,7 @@ export default function BillingPage() {
                       size="sm"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedPlan(plan.id);
+                        selectOffer(plan.id);
                       }}
                       className={`w-full mt-5 min-h-10 h-auto whitespace-normal py-2 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 ${
                         isSelected

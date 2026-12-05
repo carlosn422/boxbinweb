@@ -29,6 +29,11 @@ export function pendingAppCheckout(): string | null {
   } catch { return null; }
 }
 export function clearAppCheckout() { sessionStorage.removeItem(pendingKey); }
+export function returnToBoxBin() {
+  clearAppCheckout();
+  // Run synchronously from the close gesture so Safari can open the app.
+  window.location.assign('boxbin://billing-return');
+}
 export function checkoutReturnUrl(fallback: string) {
   return window.location.pathname === '/app-checkout' ? window.location.href : new URL(fallback, window.location.origin).href;
 }

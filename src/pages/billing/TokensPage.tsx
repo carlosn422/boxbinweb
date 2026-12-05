@@ -1,3 +1,5 @@
+import { usesExternalCheckout } from '@/lib/externalCheckout';
+import { useExternalCheckoutLaunch } from './useExternalCheckoutLaunch';
 import BillingPaywall from './BillingPaywall';
 import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
 import { isReactNativeWebView } from '@/lib/nativeApp';
@@ -56,6 +58,12 @@ export default function TokensPurchasePage() {
   const [userTokens, setUserTokens] = useState<number>(0);
   const [tokenPackages, setTokenPackages] = useState<any[]>([]);
   const [selectedPackage, setSelectedPackage] = useState<string>("");
+  const external = useExternalCheckoutLaunch();
+  const selectOffer = (id: string) => {
+    if (usesExternalCheckout() && tokenPackages.some(offer => offer.id === id && offer.unit_amount > 0)) {
+      void external.open('tokens', id);
+    } else setSelectedPackage(id);
+  };
   const [loading, setLoading] = useState(true);
   const [compactPaywall] = useState(prefersCheckoutSheet);
   const [claimingFree, setClaimingFree] = useState(false);
@@ -300,12 +308,13 @@ export default function TokensPurchasePage() {
                 })}
               </p>
             </div>
-          ) : compactPaywall ? (
+          ) : compactPaywall ? (<>
+            {external.error && <p role="alert" className="text-sm text-red-600">{external.error}</p>}
             <BillingPaywall title={t('billingSheet.tokensTitle')} subtitle={t('tokens.heroSubtitle')}
-              selected={selectedPackage} onSelect={setSelectedPackage} selectLabel={t('tokens.selectPackageBtn')} footnote={t('billingSheet.oneTimeNote')}
+              selected={external.opening || selectedPackage} disabled={!!external.opening} onSelect={selectOffer} selectLabel={t('tokens.selectPackageBtn')} footnote={t('billingSheet.oneTimeNote')}
               offers={tokenPackages.map(pkg => ({ id: pkg.id, name: pkg.product?.name || t('tokens.package'), price: new Intl.NumberFormat(undefined, { style: 'currency', currency: pkg.currency || 'usd' }).format(pkg.unit_amount / 100),
                 detail: `${Number(pkg.metadata.tokens).toLocaleString()} ${t('tokens.aiTokensLabel')}`, benefits: [t('billingSheet.oneTime'), t('billingSheet.tokensBenefit')],
-              }))} />
+              }))} /></>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {tokenPackages.map((pkg, index) => {
@@ -320,7 +329,7 @@ export default function TokensPurchasePage() {
                 return (
                   <div
                     key={pkg.id}
-                    onClick={() => setSelectedPackage(pkg.id)}
+                    onClick={() => selectOffer(pkg.id)}
                     onMouseEnter={() => setHoveredPackage(pkg.id)}
                     onMouseLeave={() => setHoveredPackage("")}
                     className={`group relative rounded-xl border p-4 cursor-pointer transition-all flex flex-col justify-between ${isSelected

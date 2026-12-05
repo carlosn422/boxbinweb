@@ -1332,7 +1332,7 @@
   },
   "externalCheckout": {
     "signingIn": "Abriendo el checkout con tu cuenta de BoxBin…",
-    "handoffExpired": "Este enlace caducó o ya se utilizó. Vuelve a BoxBin y pulsa Continuar de nuevo.",
+    "handoffExpired": "Este enlace caducó o ya se utilizó. Vuelve a BoxBin y abre el pago de nuevo.",
     "paymentsRestricted": "Las compras están desactivadas en este dispositivo. Revisa las restricciones de compras en Tiempo en pantalla.",
     "restrictionsUnavailable": "No pudimos comprobar los permisos de compra de este dispositivo. Inténtalo de nuevo o actualiza BoxBin.",
     "title": "Pago en BoxBin",

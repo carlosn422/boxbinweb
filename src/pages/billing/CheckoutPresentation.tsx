@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { LockKeyhole, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { isReactNativeWebView } from '@/lib/nativeApp';
+import { returnToBoxBin } from '@/lib/externalCheckout';
 import { BoxBinLogo } from '@/components/brand/BoxBinLogo';
 import './checkout-sheet.css';
 
@@ -26,7 +27,7 @@ export function prefersCheckoutSheet() {
 }
 
 /** One mounted payment form: changing orientation must never reset Stripe Elements. */
-export default function CheckoutPresentation({ children, title, description, summary, onDismiss, busy = false, desktopDialog = false }: {
+export default function CheckoutPresentation({ children, title, description, summary, onDismiss: dismissLocal, busy = false, desktopDialog = false }: {
   children: ReactNode;
   title: string;
   description?: string;
@@ -36,6 +37,7 @@ export default function CheckoutPresentation({ children, title, description, sum
   desktopDialog?: boolean;
 }) {
   const { t } = useTranslation();
+  const onDismiss = window.location.pathname === '/app-checkout' ? returnToBoxBin : dismissLocal;
   const [sheet] = useState(prefersCheckoutSheet);
   const [formBusy, setFormBusy] = useState(false);
   const locked = busy || formBusy;

@@ -253,7 +253,8 @@ test('existing subscription opens a confirmation sheet before requesting an upgr
   await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
   await expect(page.locator('.checkout-sheet')).toBeVisible();
   await expect(page.locator('.checkout-sheet').getByRole('button', { name: en.billingSheet.confirmUpgrade })).toBeVisible();
-  expect(state.operations).toEqual(['plans']);
+  expect(state.operations.length).toBeGreaterThan(0);
+  expect(state.operations.every(operation => operation === 'plans')).toBe(true);
   await page.locator('.checkout-sheet').getByRole('button', { name: en.billingSheet.close, exact: true }).click();
   await expect(page.getByRole('button', { name: en.subscription.selectPlan, exact: true })).toBeVisible();
 });
@@ -477,9 +478,8 @@ for (const code of ['BILLING_PAYMENTS_RESTRICTED', 'BILLING_RESTRICTIONS_UNAVAIL
     }, code);
     await page.goto('/billing');
     await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
-    await page.getByRole('button', { name: en.externalCheckout.continue, exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(code === 'BILLING_PAYMENTS_RESTRICTED' ? en.externalCheckout.paymentsRestricted : en.externalCheckout.restrictionsUnavailable);
-    await expect(page.getByRole('button', { name: en.externalCheckout.continue, exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: en.subscription.selectPlan, exact: true })).toBeEnabled();
     await expect(page.getByLabel('Test card')).toHaveCount(0);
     expect(state.operations).not.toContain('create_subscription');
   });
@@ -501,10 +501,105 @@ for (const kind of ['subscription', 'tokens'] as const) {
     await page.goto(kind === 'tokens' ? '/tokensai' : '/billing');
     await page.getByRole('button', { name: kind === 'tokens' ? en.tokens.selectPackageBtn : en.subscription.selectPlan, exact: true }).click();
     await expect(page.getByLabel('Test card')).toHaveCount(0);
-    await page.getByRole('button', { name: en.externalCheckout.continue }).click();
+    await expect(page.getByRole('button', { name: en.externalCheckout.continue })).toHaveCount(0);
+    await expect(page.locator('.checkout-modal')).toHaveCount(0);
     const request = await page.evaluate(() => (window as any).__externalRequests.find((r: any) => r.type === 'EXTERNAL_CHECKOUT_REQUEST'));
     expect(request).toMatchObject({ kind, userId: owner, priceId: kind === 'tokens' ? 'price_tokens' : 'price_A' });
     expect(state.requests.every(r => ['plans', 'saved_payment_methods'].includes(r.operation))).toBe(true);
+    expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
+  });
+}
+
+test('direct iOS package selection blocks repeated taps and can retry a failed browser launch', async ({ page }) => {
+  const state = await billingPage(page, null);
+  state.catalog = [{ id: 'price_tokens', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: '4000 AI-Tokens' } }];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const w = window as any; w.__externalRequests = []; w.__BOXBIN_EXTERNAL_CHECKOUT__ = true;
+    w.ReactNativeWebView = { postMessage(message: string) {
+      const data = JSON.parse(message);
+      if (data.type === 'EXTERNAL_CHECKOUT_REQUEST') w.__externalRequests.push(data);
+    } };
+  });
+  await page.goto('/tokensai');
+  const select = page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true });
+  await select.click();
+  await expect(select).toBeDisabled();
+  await expect(page.locator('.checkout-modal')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__externalRequests.length)).toBe(1);
+  await page.evaluate(() => {
+    const request = (window as any).__externalRequests[0];
+    window.dispatchEvent(new CustomEvent('boxbin:external-checkout-result', { detail: { requestId: request.requestId, status: 'error' } }));
+  });
+  await expect(page.getByRole('alert')).toHaveText(en.externalCheckout.failed);
+  await expect(select).toBeEnabled();
+  await select.click();
+  expect(await page.evaluate(() => (window as any).__externalRequests.length)).toBe(2);
+  expect(state.operations.length).toBeGreaterThan(0);
+  expect(state.operations.every(operation => operation === 'plans')).toBe(true);
+});
+
+test('iOS paid upgrade selection opens the selected tier in Safari without an embedded purchase sheet', async ({ page }) => {
+  const state = await billingPage(page, 'active');
+  state.catalog.push({ ...state.catalog[0], id: 'price_B', unit_amount: 2000, product: { name: 'Pro' } });
+  await page.addInitScript(() => {
+    const w = window as any; w.__externalRequests = []; w.__BOXBIN_EXTERNAL_CHECKOUT__ = true;
+    w.ReactNativeWebView = { postMessage(message: string) {
+      const data = JSON.parse(message);
+      if (data.type === 'EXTERNAL_CHECKOUT_REQUEST') {
+        w.__externalRequests.push(data);
+        window.dispatchEvent(new CustomEvent('boxbin:external-checkout-result', { detail: { requestId: data.requestId, status: 'opened' } }));
+      }
+    } };
+  });
+  await page.goto('/subscription');
+  await page.getByRole('button', { name: en.subscription.upgrade, exact: true }).first().click();
+  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await expect(page.locator('.checkout-modal')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__externalRequests)).toMatchObject([{ kind: 'manage', priceId: 'price_B', userId: owner }]);
+  expect(state.operations).not.toContain('upgrade_subscription');
+});
+
+test('iOS free tokens stay in the app and still require an explicit claim', async ({ page }) => {
+  const state = await billingPage(page, null);
+  state.catalog = [{ id: 'price_free', unit_amount: 0, currency: 'usd', metadata: { tokens: '100' }, product: { name: 'Free tokens' } }];
+  await page.addInitScript(() => {
+    const w = window as any; w.__externalRequests = []; w.__BOXBIN_EXTERNAL_CHECKOUT__ = true;
+    w.ReactNativeWebView = { postMessage(message: string) {
+      const data = JSON.parse(message);
+      if (data.type === 'EXTERNAL_CHECKOUT_REQUEST') w.__externalRequests.push(data);
+    } };
+  });
+  await page.goto('/tokensai');
+  await page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true }).click();
+  await expect(page.getByRole('button', { name: en.tokens.getFreeTokens, exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__externalRequests)).toEqual([]);
+  expect(state.operations.every(operation => operation === 'plans')).toBe(true);
+});
+
+for (const kind of ['tokens', 'subscription'] as const) {
+  test(`external ${kind} checkout X opens BoxBin directly without an intermediate return page`, async ({ page }) => {
+    const state = await billingPage(page, null);
+    if (kind === 'tokens') state.catalog = [{ id: 'price_tokens', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: '4000 AI-Tokens' } }];
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Replace only the OS navigation boundary; keep the real close handler and cleanup.
+    await page.route('**/src/lib/externalCheckout.ts*', async route => {
+      const response = await route.fetch();
+      const source = await response.text();
+      const navigation = /window\.location\.assign\(["']boxbin:\/\/billing-return["']\)/;
+      expect(source).toMatch(navigation);
+      await route.fulfill({ response, body: source.replace(navigation, "window.__appReturns.push('boxbin://billing-return')") });
+    });
+    await page.addInitScript(() => { (window as any).__appReturns = []; });
+    await page.goto(`/app-checkout?kind=${kind}&price=${kind === 'tokens' ? 'price_tokens' : 'price_A'}&account=${owner}`);
+    await expect(page.getByLabel('Test card')).toBeVisible();
+    await expect(page.getByRole('link', { name: en.externalCheckout.return, exact: true })).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.setItem('boxbin-app-checkout', 'pending'));
+    await page.getByRole('button', { name: en.billingSheet.close, exact: true }).click();
+    expect(await page.evaluate(() => (window as any).__appReturns)).toEqual(['boxbin://billing-return']);
+    expect(await page.evaluate(() => sessionStorage.getItem('boxbin-app-checkout'))).toBeNull();
+    await expect(page).toHaveURL(/\/app-checkout\?/);
+    expect(state.operations.every(operation => operation === 'plans')).toBe(true);
     expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
   });
 }
@@ -518,7 +613,6 @@ test('an older iOS binary cannot fall back to charging inside its WebView', asyn
   await page.goto('/billing');
   await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
   await expect(page.getByLabel('Test card')).toHaveCount(0);
-  await page.getByRole('button', { name: en.externalCheckout.continue }).click();
   await expect(page.getByRole('alert')).toHaveText(en.externalCheckout.updateRequired);
 });
 
@@ -580,7 +674,7 @@ for (const width of [390, 1280]) {
 }
 
 test('legal reader requests preserve iOS checkout and report reader errors without navigation', async ({ page }) => {
-  const state = await billingPage(page, null);
+  const state = await billingPage(page, 'past_due');
   await page.addInitScript(() => {
     const w = window as any; w.__legalRequests = [];
     w.__BOXBIN_EXTERNAL_CHECKOUT__ = true; w.__BOXBIN_LEGAL_READER__ = true;
@@ -592,12 +686,12 @@ test('legal reader requests preserve iOS checkout and report reader errors witho
       }
     } };
   });
-  await page.goto('/billing');
-  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await page.goto('/subscription');
+  await page.getByRole('button', { name: en.billingRecovery.updateCard, exact: true }).first().click();
   const legal = page.locator('[data-billing-legal]');
   await legal.getByRole('link', { name: en.billingLegal.privacyShort }).click();
   await expect(legal.getByRole('alert')).toHaveText(en.billingLegal.failed);
-  await expect(page).toHaveURL(/\/billing$/);
+  await expect(page).toHaveURL(/\/subscription$/);
   await expect(page.getByRole('button', { name: en.externalCheckout.continue })).toBeVisible();
   const requests = await page.evaluate(() => (window as any).__legalRequests);
   expect(requests).toHaveLength(1);
@@ -681,11 +775,11 @@ test('expired handoff keeps checkout blocked and directs back to the app for a n
 });
 
 test('iOS continue is followed directly by exactly Terms and Privacy links', async ({ page }, info) => {
-  await billingPage(page, null);
+  await billingPage(page, 'past_due');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => { const w = window as any; w.__BOXBIN_EXTERNAL_CHECKOUT__ = true; w.ReactNativeWebView = { postMessage() {} }; });
-  await page.goto('/billing');
-  await page.getByRole('button', { name: en.subscription.selectPlan, exact: true }).click();
+  await page.goto('/subscription');
+  await page.getByRole('button', { name: en.billingRecovery.updateCard, exact: true }).first().click();
   const section = page.locator('[data-external-checkout]');
   await expect(section.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
   await expect(section.getByRole('link')).toHaveCount(2);

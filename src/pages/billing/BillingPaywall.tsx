@@ -5,9 +5,9 @@ import './checkout-sheet.css';
 
 type PaywallOffer = { id: string; name: string; price: string; interval?: string; detail: string; benefits: string[] };
 
-export default function BillingPaywall({ title, subtitle, offers, selected, onSelect, selectLabel, footnote }: {
+export default function BillingPaywall({ title, subtitle, offers, selected, onSelect, selectLabel, footnote, disabled = false }: {
   title: string; subtitle: string; offers: PaywallOffer[]; selected: string;
-  onSelect: (id: string) => void; selectLabel: string; footnote: string;
+  onSelect: (id: string) => void; selectLabel: string; footnote: string; disabled?: boolean;
 }) {
   const { t } = useTranslation();
   return <section className="billing-paywall">
@@ -20,7 +20,7 @@ export default function BillingPaywall({ title, subtitle, offers, selected, onSe
         <p className="paywall-offer-detail">{offer.detail}</p>
         <div className="paywall-price"><strong>{offer.price}</strong>{offer.interval && <span>/{offer.interval}</span>}</div>
         <ul>{offer.benefits.map((benefit, index) => <li key={index}><Check size={15} />{benefit}</li>)}</ul>
-        <button type="button" onClick={() => onSelect(offer.id)} aria-label={selectLabel} className="paywall-choose">{selectLabel}<ArrowRight size={17} /></button>
+        <button type="button" disabled={disabled} onClick={() => onSelect(offer.id)} aria-label={selectLabel} className="paywall-choose">{selectLabel}<ArrowRight size={17} /></button>
       </article>)}
     </div>
     <p className="paywall-footnote">{footnote}</p>

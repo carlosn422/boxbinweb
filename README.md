@@ -188,7 +188,10 @@ The authenticated app requests a two-minute, single-use checkout code. Safari
 consumes it through `boxbin-checkout-handoff` and receives its own session for
 the same user without another sign-in. Only the SHA-256 code hash is stored;
 the URL fragment is scrubbed before checkout renders. Invalid/expired codes
-require returning to the app to tap Continue again. `/app-checkout` blocks payment if the account differs and retains
+require returning to the app to open checkout again. Paid package/tier selection
+opens Safari directly, without an intermediate Continue sheet. The checkout X
+opens `boxbin://billing-return` directly; it never signs out or confirms payment.
+`/app-checkout` blocks payment if the account differs and retains
 the selected product through the existing `/home` OAuth callback. Catalog amounts
 come from the server, and payment creation/confirmation/fulfillment retain their
 existing idempotent recovery behavior.

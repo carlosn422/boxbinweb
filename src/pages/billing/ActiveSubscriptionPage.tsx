@@ -1,3 +1,4 @@
+import { useExternalCheckoutLaunch } from './useExternalCheckoutLaunch';
 import ExternalCheckoutButton from './ExternalCheckoutButton';
 import { usesExternalCheckout, openExternalCheckout, finishAppCheckout } from '@/lib/externalCheckout';
 import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
@@ -99,6 +100,12 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
   const [upgradingToPlan, setUpgradingToPlan] = useState<any>(null);
   const canUpgrade = !subscription?.stripeSubscriptionId;
   const [selectedPlan, setSelectedPlan] = useState<string>("");
+  const external = useExternalCheckoutLaunch();
+  const selectOffer = (id: string) => {
+    if (usesExternalCheckout() && plans.some(offer => offer.id === id && offer.unit_amount > 0)) {
+      void external.open(canUpgrade ? 'subscription' : 'manage', id);
+    } else setSelectedPlan(id);
+  };
 
   const handleCancelSubscription = async () => {
     setUpgradingToPlan(null);
@@ -681,12 +688,14 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
               </div>
             ) : (
               <div className="space-y-6">
-                {compactPaywall ? <BillingPaywall title={t('billingSheet.plansTitle')} subtitle={t('subscription.upgradeSubtitle')}
-                  selected={selectedPlan} onSelect={setSelectedPlan} selectLabel={t('subscription.selectPlan')} footnote={t('subscription.cancelAnytime')}
+                {compactPaywall ? <>
+                {external.error && <p role="alert" className="text-sm text-red-600">{external.error}</p>}
+                <BillingPaywall title={t('billingSheet.plansTitle')} subtitle={t('subscription.upgradeSubtitle')}
+                  selected={external.opening || selectedPlan} disabled={!!external.opening} onSelect={selectOffer} selectLabel={t('subscription.selectPlan')} footnote={t('subscription.cancelAnytime')}
                   offers={plans.map((plan: any) => ({ id: plan.id, name: plan.product?.name || t('subscription.defaultPlan'),
                     price: new Intl.NumberFormat(undefined, { style: 'currency', currency: plan.currency || 'usd' }).format((plan.unit_amount || 0) / 100), interval: t(`subscription.interval.${plan.recurring?.interval || 'month'}`),
                     detail: plan.product?.description || t('subscription.billedRecurring'), benefits: [t('subscription.planSummary', { bins: plan.metadata?.bins || '—', items: plan.metadata?.items || '—' }), t('subscription.cloudBackup')],
-                  }))} /> : <div
+                  }))} /></> : <div
                   className={`grid gap-4 grid-cols-1 ${plans.length === 1
                     ? "sm:grid-cols-1 max-w-sm mx-auto"
                     : plans.length === 2
@@ -704,7 +713,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                       <div
                         key={plan.id}
                         onClick={() => {
-                          setSelectedPlan(plan.id);
+                          selectOffer(plan.id);
                         }}
                         className={`group relative rounded-xl border p-4 cursor-pointer transition-all flex flex-col justify-between ${isSelected
                           ? "border-slate-900 ring-2 ring-slate-900 bg-slate-50/40 shadow-sm"
@@ -781,7 +790,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                           disabled={isUpgradingThis}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedPlan(plan.id);
+                            selectOffer(plan.id);
                           }}
                           className={`w-full mt-4 h-8 text-xs font-semibold rounded-lg transition-colors ${isSelected
                             ? "bg-slate-900 text-white hover:bg-slate-800"
