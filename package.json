@@ -19,7 +19,9 @@
     "test:market:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/market-research.spec.ts",
     "test:processing": "node --test tests/processing.test.cjs",
     "test:billing:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/billing.spec.ts",
-    "test:sales": "node --test tests/item-sales.test.cjs"
+    "test:sales": "node --test tests/item-sales.test.cjs",
+    "test:ebay": "tsc -p tsconfig.ebay.json && node --test tests/ebay.test.cjs",
+    "test:ebay:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/ebay.spec.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.14",

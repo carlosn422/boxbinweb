@@ -1,3 +1,4 @@
+import EbayPage from '@/pages/dashboard/EbayPage';
 import AppCheckoutPage, { CheckoutReturnPage } from '@/pages/billing/AppCheckoutPage';
 import { pendingAppCheckout } from '@/lib/externalCheckout';
 import { isReactNativeWebView } from '@/lib/nativeApp';
@@ -187,6 +188,7 @@ function HomeWithCheckoutResume() {
 }
 
 const router = createBrowserRouter([
+  { path: '/sales/ebay', element: <ProtectedRoute><EbayPage /></ProtectedRoute> },
   { path: '/app-checkout', element: <AppCheckoutPage /> },
   { path: '/checkout-return', element: <CheckoutReturnPage /> },
   {

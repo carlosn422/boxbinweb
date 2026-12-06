@@ -71,6 +71,8 @@ export function saleQuantity(item: { quantity?: unknown; cuantity?: unknown }): 
 }
 
 export interface SaleRecord {
+  source?: 'manual' | 'ebay';
+  total_amount?: number | null;
   id: string; item_id: string; owner_id: string; item_name: string;
   quantity: number; unit_price: number; currency: string; sold_at: string;
   reversed_at: string | null; stock_applied: boolean;
@@ -83,7 +85,7 @@ export function salesTotals(items: Array<ItemSaleFields & { quantity?: unknown; 
     forSaleCount: listed.length,
     forSaleTotal: listed.reduce((n, i) => n + parseSalePrice(i.sale_price, i.value) * saleQuantity(i), 0),
     soldCount: sold.reduce((n, s) => n + Number(s.quantity), 0),
-    soldTotal: sold.reduce((n, s) => n + Math.round(Number(s.unit_price) * Number(s.quantity) * 100) / 100, 0),
+    soldTotal: sold.reduce((n, s) => n + (s.total_amount != null ? Number(s.total_amount) : Math.round(Number(s.unit_price) * Number(s.quantity) * 100) / 100), 0),
   };
 }
 

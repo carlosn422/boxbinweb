@@ -1,0 +1,116 @@
+BoxBin eBay integration — feature branch, not deployed
+
+Branches and merge order
+- Web/backend: feature/ebay-integration, based on task/supabase at ad5d0be.
+- Native: feature/ebay-integration, based on devin/1796070058-boxbin-call-flow at 3c365fb.
+- Keep both base branches available for unrelated releases.
+- Production migration 202612050002 (manual sales) is already deployed.
+- Migration 202612060001 and all eBay Edge Functions are NEW and NOT deployed.
+- Apply the new migration before publishing the new frontend/native clients.
+
+Initial scope
+- US marketplace, USD, fixed-price single-SKU listings, integer quantities.
+- The seller explicitly authorizes account access, then reviews each publication.
+- Reuses the inventory photo; users change that photo in the inventory container.
+- Category suggestions, condition choices, required/optional aspects, existing seller
+  payment/shipping/return policies and inventory locations come from eBay.
+- Supports adding a US shipping location. Seller business policies are configured
+  in eBay's business policies page; this code does not invent policies for users.
+- Publishes, resumes an uncertain publication, unlocks an unpublished draft for
+  edits, ends a listing, synchronizes paid orders, and handles full cancellations.
+- Source eBay sales cannot be manually sold/reversed again through the manual ledger.
+- Sandbox publications/orders do not alter real inventory or create real sale receipts.
+
+Not included in this first implementation
+- Importing existing eBay listings, variations, auctions, offers/negotiation,
+  special condition descriptors (such as graded trading cards), relisting an ended
+  offer, non-US shipping origins, and other marketplaces/currencies.
+- Editing an active listing's stock/price from ordinary inventory forms is blocked.
+  End it first. eBay Inventory API listings must be managed through the API.
+- Refunds alone do not restock items; only a confirmed full order cancellation does.
+  Partial cancellations/returns require reconciliation and are not auto-restocked.
+- It does not claim instant synchronization. Manual sync and an optional 5-minute
+  scheduler use the same handler. Scheduler is intentionally not installed yet.
+- Initial sync begins at account connection, excluding old orders even if modified.
+- A sync run caps at 1,000 orders / approximately 90 seconds. On limits or errors,
+  its cursor is not advanced; retry is idempotent. Larger backlogs need a paginated
+  background queue before supporting high-volume sellers.
+
+Server configuration (supabase/functions/.env.example)
+- EBAY_ENABLED=false until Sandbox is ready.
+- EBAY_ENVIRONMENT=sandbox (later production with separate credentials).
+- EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_REDIRECT_NAME from eBay Developer Portal.
+- EBAY_TOKEN_ENCRYPTION_KEY: 32 random bytes encoded as base64. Store in Supabase
+  Secrets. Changing it without re-encrypting tokens requires reconnecting accounts.
+- EBAY_SYNC_SECRET: independent random scheduler bearer secret.
+- EBAY_DELETION_VERIFY_TOKEN: eBay notification verification token.
+- EBAY_PRODUCTION_ENABLED=false until real-account review/tests are complete.
+- EBAY_WEB_ORIGIN must be the HTTPS origin of the frontend used for this environment.
+- Never put secrets in frontend VITE_/EXPO_PUBLIC_ configuration or in Git.
+
+Configuration to perform after eBay approval
+1. Create Sandbox and Production application keysets. Start in Sandbox using a
+   separate Supabase staging project/frontend; do not mix credentials/environments.
+2. Apply migration 202612060001 to that staging project and deploy:
+   boxbin-ebay, boxbin-ebay-callback, boxbin-ebay-sync, boxbin-ebay-notifications.
+3. Configure OAuth consent in Application Keys > User Tokens with the HTTPS callback:
+   https://<project-ref>.supabase.co/functions/v1/boxbin-ebay-callback
+   Use this callback for accepted/rejected consent and the actual BoxBin privacy URL.
+   Configure the resulting RuName as EBAY_REDIRECT_NAME (not the literal callback URL).
+4. Requested OAuth scopes: api_scope, sell.inventory, sell.account.readonly,
+   sell.fulfillment.readonly, commerce.identity.readonly. Each has the full prefix
+   https://api.ebay.com/oauth/api_scope (see ebay-core.ts for exact strings).
+   If eBay has not enabled a scope for this application, obtain access rather than
+   silently weakening identity checks or sharing one seller token across users.
+5. Configure marketplace account-deletion notifications using:
+   https://<project-ref>.supabase.co/functions/v1/boxbin-ebay-notifications
+   and the matching verification token. Exercise eBay's challenge and signed test.
+6. Connect a Sandbox seller with business policies and an enabled inventory location.
+   Test publish -> retry after response loss -> paid order -> repeated sync -> full
+   cancellation -> repeated sync -> withdraw -> disconnect/reconnect. Verify source
+   ownership, no double deductions, and no real inventory changes in Sandbox.
+7. Test native auth return on an actual iPhone/Android device with an installed app.
+   The return URL is boxbin://ebay; session credentials never travel in this URL.
+8. Only after review, repeat configuration with production credentials, enable the
+   production gate, and validate a controlled real seller listing/order before rollout.
+9. Install supabase/setup/ebay-sync-schedule.sql only after configuring its two Vault
+   secrets. Review cron/job HTTP failures and connection last_sync_at/sync_error.
+10. Merge web/backend into task/supabase and native into the devin branch when ready.
+    Build iOS on the Mac mini. No iOS build/install is needed on this Mac.
+
+Data and recovery
+- Only service_role can access connection, OAuth state, listing, and order-link tables.
+  The Edge Function authenticates the BoxBin user and resolves trusted inventory owner.
+- Seller tokens are encrypted with AES-GCM and bound to the connection ID.
+- OAuth state is random, hashed, expires after ten minutes, and is consumed atomically.
+- A short database lease serializes operations per seller. Publication reserves stock
+  against local edits and recovers existing offers by its stable SKU after failures.
+- Order-line identity is unique per seller; stock and receipt writes are transactional.
+- Deletion notifications require a verified eBay ECC signature. Identifiers/tokens and
+  integration rows are removed; retained BoxBin receipt amounts have their eBay URL
+  removed. Review the retention/privacy policy before production activation.
+- No raw tokens, authorization codes, buyer names or buyer addresses are logged/stored
+  in order history. Provider errors presented to users contain messages only.
+
+Validation commands
+Web: npm run build; npm run test:ebay; npm run test:ebay:browser; npm run test:sales.
+Native: npx --no-install tsc --noEmit; node --test scripts/test-ebay.cjs.
+Local provider mocks and local PostgreSQL exercise the contracts; these do NOT prove
+actual eBay credentials, approval, live publishing, or physical-device auth return.
+
+Local verification completed
+- Web production build and strict Edge Function TypeScript checks passed.
+- Eight eBay contract/database tests and twelve sales/inventory regression tests passed.
+- Two browser scenarios passed: unavailable configuration and explicit publication.
+- Native TypeScript checks and twenty-eight auth/inventory/save tests passed.
+- Provider responses were mocked; database tests used local PostgreSQL (PGlite).
+- No eBay migration, function deployment, scheduler installation or live purchase was run.
+
+Official references
+https://developer.ebay.com/develop/guides/sell/authorization
+https://developer.ebay.com/api-docs/sell/static/inventory/inventory-item-to-offer.html
+https://developer.ebay.com/api-docs/sell/inventory/overview.html
+https://developer.ebay.com/api-docs/sell/static/inventory/publishing-offers.html
+https://developer.ebay.com/develop/api/sell/fulfillment_api/order/getOrders
+https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion
+https://github.com/eBay/event-notification-nodejs-sdk

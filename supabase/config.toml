@@ -26,3 +26,14 @@ verify_jwt = false
 verify_jwt = false
 [functions.validate-coupon]
 verify_jwt = false
+
+# eBay: authenticated API, one-use OAuth state callback, scheduler secret,
+# and signature-verified marketplace deletion notifications, respectively.
+[functions.boxbin-ebay]
+verify_jwt = false
+[functions.boxbin-ebay-callback]
+verify_jwt = false
+[functions.boxbin-ebay-sync]
+verify_jwt = false
+[functions.boxbin-ebay-notifications]
+verify_jwt = false

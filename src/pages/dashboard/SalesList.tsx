@@ -408,6 +408,8 @@ export default function SalesListScreen() {
         </div>
       </div>
 
+      <Button variant="outline" disabled={effectiveUserId !== currentUser?.uid} onClick={() => navigate('/sales/ebay')}>{t('ebay.open')}</Button>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex items-center gap-3.5">
@@ -721,7 +723,8 @@ export default function SalesListScreen() {
               {!record.stock_applied && <p className="text-xs text-slate-500">{t('sales.legacySale')}</p>}
               {record.reversed_at && <p className="text-xs text-amber-700">{t('sales.reversed')}</p>}
             </div>
-            {!record.reversed_at && <Button variant="outline" size="sm" disabled={saleBusy} onClick={() => void reverseSale(record)}>{t('sales.reverse')}</Button>}
+            {record.source === 'ebay' && <span className="text-xs text-slate-500">{t('ebay.savedByEbay')}</span>}
+            {!record.reversed_at && record.source !== 'ebay' && <Button variant="outline" size="sm" disabled={saleBusy} onClick={() => void reverseSale(record)}>{t('sales.reverse')}</Button>}
           </div>)}</div>}
       </section>
       <Dialog open={!!saleDraft} onOpenChange={open => { if (!open && !saleBusy) setSaleDraft(null); }}>
