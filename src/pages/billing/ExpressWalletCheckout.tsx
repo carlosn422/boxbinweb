@@ -23,7 +23,7 @@ export default function ExpressWalletCheckout(props: Props) {
     locale: i18n.resolvedLanguage === 'es' ? 'es' : 'en',
     appearance: { theme: 'stripe', variables: { borderRadius: '12px' } },
   }), [props.kind, props.amount, props.currency, i18n.resolvedLanguage]);
-  // The app has its own native SDK. Enabling WebView Apple Pay would break its auth injection.
+  // iOS purchases open this web checkout in the external browser.
   if (!stripe || isReactNativeWebView() || !Number.isSafeInteger(props.amount) || props.amount < 0) return null;
   return <Elements stripe={stripe as Stripe} options={options} key={`${props.kind}:${props.productId}:${props.amount}:${props.currency}:${props.coupon?.id || ''}`}>
     <WalletButtons {...props} />
@@ -47,7 +47,8 @@ function WalletButtons(props: Props) {
     // Offer Wallet setup too; Stripe still checks device, currency and domain eligibility.
     paymentMethods: { applePay: props.kind === 'subscription' && !agreement ? 'never' : 'always', googlePay: 'never', link: 'never', paypal: 'never', amazonPay: 'never', klarna: 'never' },
     billingAddressRequired: true, emailRequired: true, business: { name: 'BoxBin' },
-    layout: { maxColumns: 1, maxRows: 1, overflow: 'never' },
+    // Stripe requires unlimited rows when disabling its overflow menu.
+    layout: { maxColumns: 1, maxRows: 0, overflow: 'never' },
     ...(agreement ? { applePay: { recurringPaymentRequest: agreement } } : {}),
   }), [props.kind, agreement]);
   return <div data-wallet-checkout aria-hidden={!available} style={!available ? { height: 0, overflow: 'hidden', margin: 0 } : undefined}>
