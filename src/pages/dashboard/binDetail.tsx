@@ -566,7 +566,7 @@ const BinDetailsScreen: React.FC = () => {
       const effectiveValue =
         itemValue && String(itemValue).trim() !== ""
           ? itemValue.toString().trim()
-          : salePayload.sale_price || "0";
+          : "0";
 
       const itemData = {
         name: itemName.trim(),
@@ -623,7 +623,7 @@ const BinDetailsScreen: React.FC = () => {
       const effectiveValue =
         itemValue && String(itemValue).trim() !== ""
           ? itemValue.toString().trim()
-          : salePayload.sale_price || "0";
+          : "0";
 
       const updateData: Partial<Item> & { quantity?: string | number } = {
         name: itemName.trim(),
@@ -666,6 +666,8 @@ const BinDetailsScreen: React.FC = () => {
     if (!effectiveUserId) return;
     const currentSt = normalizeSaleStatus(item.sale_status);
     const nextSt: ItemSaleStatus = currentSt === "sold" ? "for_sale" : "sold";
+    if (currentSt === 'sold') { navigate('/sales'); return; }
+    if (!window.confirm(t('sales.fullSaleConfirm'))) return;
     try {
       const payload = buildSalePayload({
         enabled: true,

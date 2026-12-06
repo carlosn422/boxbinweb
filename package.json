@@ -18,7 +18,8 @@
     "test:market": "node --test tests/market-research.test.cjs",
     "test:market:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/market-research.spec.ts",
     "test:processing": "node --test tests/processing.test.cjs",
-    "test:billing:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/billing.spec.ts"
+    "test:billing:browser": "playwright test --config=playwright.copilot.config.ts tests/browser/billing.spec.ts",
+    "test:sales": "node --test tests/item-sales.test.cjs"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.14",

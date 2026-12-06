@@ -311,7 +311,7 @@ const EnhancedImagesAIModal: React.FC<EnhancedImagesAIModalProps> = ({
         description: item.description || "",
         quantity: 1,
         cuantity: "1",
-        value: offerPrice ?? salePayload.sale_price ?? "",
+        value: offerPrice ?? "",
         market_research: readMarketResearch(item.market_research),
         ...salePayload,
         tags: item.tags || [],

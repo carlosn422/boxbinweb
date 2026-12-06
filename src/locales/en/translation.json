@@ -23,7 +23,7 @@
     "continue": "Continue with native payment",
     "unavailable": "Native payment is unavailable. Check the app configuration.",
     "pending": "We could not confirm the result. Retry to check the same payment before starting another."
-},
+  },
   "billingSheet": {
     "securePurchase": "BoxBin purchase",
     "stripeSecure": "Secure payment with Stripe",
@@ -33,11 +33,10 @@
     "oneTime": "One-time payment",
     "oneTimeNote": "A one-time token purchase. This package does not create a subscription or recurring charges.",
     "tokensBenefit": "Use them with BoxBin Copilot",
-
     "close": "Close",
     "savedMethod": "Your saved payment method will be used. Stripe will calculate any adjustment for the plan change.",
     "confirmUpgrade": "Confirm plan change"
-},
+  },
   "nativePortal": {
     "back": "Back",
     "backToApp": "Back to the app"
@@ -1208,7 +1207,7 @@
     "addItemToSales": "List Item for Sale",
     "addToSalesBtn": "Add to Sales List",
     "kpiForSale": "Active Listings (For Sale)",
-    "kpiSold": "Sold Items",
+    "kpiSold": "Units sold",
     "kpiTotalValue": "Total Sales Portfolio",
     "itemsCount": "{{count}} items in sales list",
     "filterAll": "All",
@@ -1224,7 +1223,7 @@
     "markForSaleBtn": "Mark For Sale",
     "editListing": "Edit Sale Listing",
     "removeFromSales": "Remove from Sales List",
-    "removeConfirmDesc": "Remove \"{{name}}\" from your sales list? The item will remain inside its container.",
+    "removeConfirmDesc": "Remove {{name}} from the sales list? Recorded sales remain in your history.",
     "statusLabel": "Sale Status",
     "priceLabel": "Sale Price ($ USD)",
     "urlLabel": "Listing URL (eBay, Amazon, Marketplace...)",
@@ -1241,7 +1240,35 @@
     "markedSoldToast": "\"{{name}}\" marked as sold",
     "markedForSaleToast": "\"{{name}}\" marked as for sale",
     "removedFromSalesToast": "\"{{name}}\" removed from sales list",
-    "addedToSalesToast": "\"{{name}}\" added to sales list"
+    "addedToSalesToast": "\"{{name}}\" added to sales list",
+    "history": "Sales history",
+    "historyHelp": "Recorded sales stay here when a listing or item is removed.",
+    "historyRetry": "Could not load sales history. Retry",
+    "noHistory": "No sales recorded yet.",
+    "legacySale": "Previous manual record; stock was not deducted.",
+    "reversed": "Reversed",
+    "reverse": "Reverse sale",
+    "reverseConfirm": "Reverse this sale? Stock deducted by this sale will be restored. The record stays in your history.",
+    "saleRecorded": "Sale recorded and stock updated.",
+    "saleReversed": "Sale reversed.",
+    "recordSale": "Record sale",
+    "viewHistory": "View sales",
+    "availableQuantity": "Available: {{count}}",
+    "soldQuantity": "Quantity sold",
+    "unitPrice": "Unit selling price (USD)",
+    "stockHelp": "Only this quantity will be deducted. This records a sale; it does not charge a buyer.",
+    "confirmSale": "Confirm sale",
+    "errors": {
+      "SALES_INVALID_PRICE": "Enter a valid non-negative price with up to two decimal places.",
+      "SALES_INVALID_QUANTITY": "Enter a valid quantity no greater than the available stock.",
+      "SALES_INVALID_URL": "Enter a valid http or https listing URL.",
+      "SALES_FORBIDDEN": "You cannot change sales for this inventory.",
+      "SALES_REQUEST_MISMATCH": "This request was already used. Reload the inventory before recording another sale.",
+      "SALES_STOCK_CHANGED": "Stock changed. Refresh the inventory before recording this sale.",
+      "SALES_ITEM_REMOVED": "The inventory item was removed. This sale cannot restore stock."
+    },
+    "fullSaleConfirm": "Record a sale for all remaining units of this item? To sell only part of the stock, use Sales List.",
+    "statusHelp": "Use Record sale to deduct stock, or reverse a sale from Sales history to restore it."
   },
   "appDownload": {
     "title": "Try the BoxBin app",

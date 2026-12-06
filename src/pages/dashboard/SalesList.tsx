@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -22,15 +22,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { readInventoryRows, updateInventoryRecord, inventoryError } from "@/services/inventoryService";
+import { readInventoryRows, updateInventoryRecord } from "@/services/inventoryService";
 import {
   type ItemSaleStatus,
   buildSalePayload,
   getSaleStoreLabel,
   normalizeSaleStatus,
   normalizeSaleUrl,
-  parseSalePrice,
+  parseSalePrice, readSalePrice, saleQuantity, salesTotals, type SaleRecord,
 } from "@/lib/itemSales";
+import { supabase } from '@/lib/supabase';
+import { loadSaleHistory, recordItemSale, reverseItemSale, saleError } from '@/services/itemSalesService';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -73,6 +75,23 @@ export default function SalesListScreen() {
     JSON.parse(localStorage.getItem("impersonatedUser") || "null")
   );
   const effectiveUserId = userImpersonated?.ownerUserId || currentUser?.uid;
+
+  const [history, setHistory] = useState<SaleRecord[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const historyGeneration = useRef(0);
+  const [saleDraft, setSaleDraft] = useState<{ item: SalesItem; quantity: string; price: string; requestId: string } | null>(null);
+  const [saleBusy, setSaleBusy] = useState(false);
+  const saleLock = useRef(false);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const refreshHistory = useCallback(async () => {
+    if (!effectiveUserId) { setHistory([]); return; }
+    const generation = ++historyGeneration.current; setHistoryLoading(true);
+    try { const records = await loadSaleHistory(supabase, effectiveUserId); if (generation === historyGeneration.current) { setHistory(records); setHistoryError(false); } }
+    catch { if (generation === historyGeneration.current) setHistoryError(true); }
+    finally { if (generation === historyGeneration.current) setHistoryLoading(false); }
+  }, [effectiveUserId]);
+  useEffect(() => { setHistory([]); setSaleDraft(null); void refreshHistory(); return () => { historyGeneration.current++; }; }, [refreshHistory]);
 
   const [allItems, setAllItems] = useState<SalesItem[]>([]);
   const [binsMap, setBinsMap] = useState<Record<string, BinRef>>({});
@@ -170,27 +189,7 @@ export default function SalesListScreen() {
     });
   }, [salesItems, statusFilter, searchQuery, binsMap]);
 
-  const kpis = useMemo(() => {
-    let forSaleCount = 0;
-    let forSaleTotal = 0;
-    let soldCount = 0;
-    let soldTotal = 0;
-
-    for (const it of salesItems) {
-      const st = normalizeSaleStatus(it.sale_status);
-      const qty = Math.max(1, Number(it.quantity ?? it.cuantity ?? 1) || 1);
-      const price = parseSalePrice(it.sale_price, it.value);
-      if (st === "for_sale") {
-        forSaleCount += 1;
-        forSaleTotal += price * qty;
-      } else if (st === "sold") {
-        soldCount += 1;
-        soldTotal += price * qty;
-      }
-    }
-
-    return { forSaleCount, forSaleTotal, soldCount, soldTotal };
-  }, [salesItems]);
+  const kpis = useMemo(() => salesTotals(salesItems, history), [salesItems, history]);
 
   const openEditModal = (item: SalesItem) => {
     setEditingItem(item);
@@ -221,67 +220,58 @@ export default function SalesListScreen() {
 
       const updated = await updateInventoryRecord("items", effectiveUserId, editingItem.id, {
         ...payload,
-        ...(payload.sale_price ? { value: payload.sale_price } : {}),
       });
 
       setAllItems((prev) =>
         prev.map((it) => (it.id === editingItem.id ? (updated as SalesItem) : it))
       );
       setEditingItem(null);
+      await refreshHistory();
       toast.success(t("sales.updatedToast", { defaultValue: "Sale listing updated" }));
     } catch (err) {
       toast.error(
-        inventoryError(err, t("sales.updateError", { defaultValue: "Failed to update sale listing" }))
+        saleError(err, t)
       );
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleToggleSoldStatus = async (item: SalesItem) => {
-    if (!effectiveUserId) return;
-    const currentStatus = normalizeSaleStatus(item.sale_status);
-    const nextStatus: ItemSaleStatus = currentStatus === "sold" ? "for_sale" : "sold";
-
-    try {
-      const payload = buildSalePayload({
-        enabled: true,
-        status: nextStatus,
-        salePrice: item.sale_price,
-        saleUrl: item.sale_url,
-        fallbackValue: item.value,
-        previousSoldAt: item.sold_at,
-      });
-
-      const updated = await updateInventoryRecord(
-        "items",
-        effectiveUserId,
-        item.id,
-        payload
-      );
-      setAllItems((prev) =>
-        prev.map((it) => (it.id === item.id ? (updated as SalesItem) : it))
-      );
-      toast.success(
-        nextStatus === "sold"
-          ? t("sales.markedSoldToast", {
-              name: item.name,
-              defaultValue: `"${item.name}" marked as sold`,
-            })
-          : t("sales.markedForSaleToast", {
-              name: item.name,
-              defaultValue: `"${item.name}" marked as for sale`,
-            })
-      );
-    } catch (err) {
-      toast.error(
-        inventoryError(err, t("sales.updateError", { defaultValue: "Failed to update sale status" }))
-      );
+  const handleToggleSoldStatus = (item: SalesItem) => {
+    if (normalizeSaleStatus(item.sale_status) === 'sold') {
+      historyRef.current?.scrollIntoView({ behavior: 'smooth' }); return;
     }
+    setSaleDraft({ item, quantity: String(saleQuantity(item)), price: parseSalePrice(item.sale_price, item.value).toFixed(2), requestId: crypto.randomUUID() });
+  };
+  const confirmSale = async () => {
+    if (!saleDraft || saleLock.current) return;
+    const quantity = Number(saleDraft.quantity.replace(',', '.'));
+    const price = readSalePrice(saleDraft.price);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > saleQuantity(saleDraft.item) || !/^\d+(?:[.,]\d{1,4})?$/.test(saleDraft.quantity)) {
+      toast.error(t('sales.errors.SALES_INVALID_QUANTITY')); return;
+    }
+    if (price === null) { toast.error(t('sales.errors.SALES_INVALID_PRICE')); return; }
+    saleLock.current = true; setSaleBusy(true);
+    try {
+      const updated = await recordItemSale(supabase, { itemId: saleDraft.item.id, quantity, unitPrice: price, requestId: saleDraft.requestId, expectedQuantity: saleQuantity(saleDraft.item) });
+      setAllItems(prev => prev.map(i => i.id === updated.id ? updated : i));
+      setSaleDraft(null); await refreshHistory(); toast.success(t('sales.saleRecorded'));
+    } catch (error) { toast.error(saleError(error, t)); }
+    finally { saleLock.current = false; setSaleBusy(false); }
+  };
+  const reverseSale = async (record: SaleRecord) => {
+    if (saleLock.current || !window.confirm(t('sales.reverseConfirm'))) return;
+    saleLock.current = true; setSaleBusy(true);
+    try {
+      const updated = await reverseItemSale(supabase, record.id);
+      setAllItems(prev => prev.map(i => i.id === updated.id ? updated : i));
+      await refreshHistory(); toast.success(t('sales.saleReversed'));
+    } catch (error) { toast.error(saleError(error, t)); }
+    finally { saleLock.current = false; setSaleBusy(false); }
   };
 
   const handleRemoveFromSales = async (item: SalesItem) => {
-    if (!effectiveUserId) return;
+    if (!effectiveUserId || !window.confirm(t("sales.removeConfirmDesc", { name: item.name }))) return;
     try {
       const payload = buildSalePayload({ enabled: false });
       const updated = await updateInventoryRecord(
@@ -301,7 +291,7 @@ export default function SalesListScreen() {
       );
     } catch (err) {
       toast.error(
-        inventoryError(err, t("sales.updateError", { defaultValue: "Failed to remove from sales list" }))
+        saleError(err, t)
       );
     }
   };
@@ -324,12 +314,12 @@ export default function SalesListScreen() {
         candidate.id,
         {
           ...payload,
-          ...(payload.sale_price ? { value: payload.sale_price } : {}),
         }
       );
       setAllItems((prev) =>
         prev.map((it) => (it.id === candidate.id ? (updated as SalesItem) : it))
       );
+      await refreshHistory();
       setIsAddFromInventoryOpen(false);
       setSelectedCandidateId("");
       setAddSalePrice("");
@@ -343,7 +333,7 @@ export default function SalesListScreen() {
       );
     } catch (err) {
       toast.error(
-        inventoryError(err, t("sales.updateError", { defaultValue: "Failed to add item to sales list" }))
+        saleError(err, t)
       );
     } finally {
       setIsSaving(false);
@@ -391,6 +381,7 @@ export default function SalesListScreen() {
             onClick={() => {
               setIsRefreshing(true);
               void loadSalesInventory(false);
+              void refreshHistory();
             }}
             disabled={isRefreshing}
             className="h-9 w-9 p-0 rounded-xl border-slate-200"
@@ -445,10 +436,10 @@ export default function SalesListScreen() {
               {t("sales.kpiSold", { defaultValue: "Sold Items" })}
             </span>
             <span className="text-2xl font-black text-slate-900">
-              {kpis.soldCount}
+              {(historyError || historyLoading) ? '—' : kpis.soldCount}
             </span>
             <span className="text-[11px] text-emerald-700 font-mono font-bold block">
-              ${kpis.soldTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+              {(historyError || historyLoading) ? '—' : `$${kpis.soldTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`}
             </span>
           </div>
         </div>
@@ -462,7 +453,7 @@ export default function SalesListScreen() {
               {t("sales.kpiTotalValue", { defaultValue: "Total Sales Portfolio" })}
             </span>
             <span className="text-2xl font-black text-slate-900 font-mono">
-              ${(kpis.forSaleTotal + kpis.soldTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {(historyError || historyLoading) ? '—' : `$${(kpis.forSaleTotal + kpis.soldTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </span>
             <span className="text-[11px] text-slate-400 block">
               {t("sales.itemsCount", {
@@ -484,7 +475,7 @@ export default function SalesListScreen() {
                 ? `${t("sales.filterAll", { defaultValue: "All" })} (${salesItems.length})`
                 : tab === "for_sale"
                   ? `${t("sales.statusForSale", { defaultValue: "For Sale" })} (${kpis.forSaleCount})`
-                  : `${t("sales.statusSold", { defaultValue: "Sold" })} (${kpis.soldCount})`;
+                  : `${t("sales.statusSold", { defaultValue: "Sold" })} (${salesItems.filter(i => i.sale_status === 'sold').length})`;
             return (
               <button
                 key={tab}
@@ -554,7 +545,7 @@ export default function SalesListScreen() {
             const st = normalizeSaleStatus(item.sale_status);
             const isSold = st === "sold";
             const price = parseSalePrice(item.sale_price, item.value);
-            const qty = Math.max(1, Number(item.quantity ?? item.cuantity ?? 1) || 1);
+            const qty = saleQuantity(item);
             const bin = binsMap[item.binId];
             const cleanUrl = normalizeSaleUrl(item.sale_url);
             const storeLabel = getSaleStoreLabel(cleanUrl);
@@ -675,6 +666,7 @@ export default function SalesListScreen() {
                     size="sm"
                     variant={isSold ? "outline" : "default"}
                     onClick={() => handleToggleSoldStatus(item)}
+                    disabled={saleBusy || (!isSold && saleQuantity(item) <= 0)}
                     className={`h-8 px-3 rounded-xl text-xs font-bold flex-1 flex items-center justify-center gap-1.5 ${
                       isSold
                         ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
@@ -684,8 +676,8 @@ export default function SalesListScreen() {
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>
                       {isSold
-                        ? t("sales.markForSaleBtn", { defaultValue: "Mark For Sale" })
-                        : t("sales.markSoldBtn", { defaultValue: "Mark as Sold" })}
+                        ? t("sales.viewHistory")
+                        : t("sales.recordSale")}
                     </span>
                   </Button>
 
@@ -719,6 +711,35 @@ export default function SalesListScreen() {
         </div>
       )}
 
+      <section ref={historyRef} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <h2 className="font-bold">{t('sales.history')}</h2>
+        <p className="text-xs text-slate-500">{t('sales.historyHelp')}</p>
+        {historyError ? <Button variant="outline" onClick={() => void refreshHistory()}>{t('sales.historyRetry')}</Button> : historyLoading ? <p>{t('sales.loading')}</p> : history.length === 0 ? <p className="text-sm text-slate-500">{t('sales.noHistory')}</p> :
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">{history.map(record => <div key={record.id} className="py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0"><p className="text-sm font-semibold truncate">{record.item_name}</p>
+              <p className="text-xs text-slate-500">{Number(record.quantity)} × ${Number(record.unit_price).toFixed(2)} USD · {new Date(record.sold_at).toLocaleString()}</p>
+              {!record.stock_applied && <p className="text-xs text-slate-500">{t('sales.legacySale')}</p>}
+              {record.reversed_at && <p className="text-xs text-amber-700">{t('sales.reversed')}</p>}
+            </div>
+            {!record.reversed_at && <Button variant="outline" size="sm" disabled={saleBusy} onClick={() => void reverseSale(record)}>{t('sales.reverse')}</Button>}
+          </div>)}</div>}
+      </section>
+      <Dialog open={!!saleDraft} onOpenChange={open => { if (!open && !saleBusy) setSaleDraft(null); }}>
+        <DialogContent className="max-w-md rounded-3xl">
+          <DialogHeader><DialogTitle>{t('sales.recordSale')}</DialogTitle></DialogHeader>
+          {saleDraft && <div className="space-y-4">
+            <p className="font-semibold">{saleDraft.item.name}</p>
+            <p className="text-sm">{t('sales.availableQuantity', { count: saleQuantity(saleDraft.item) })}</p>
+            <Label htmlFor="sold-quantity">{t('sales.soldQuantity')}</Label>
+            <Input id="sold-quantity" inputMode="decimal" value={saleDraft.quantity} disabled={saleBusy} onChange={e => setSaleDraft({ ...saleDraft, quantity: e.target.value })} />
+            <Label htmlFor="sold-price">{t('sales.unitPrice')}</Label>
+            <Input id="sold-price" inputMode="decimal" value={saleDraft.price} disabled={saleBusy} onChange={e => setSaleDraft({ ...saleDraft, price: e.target.value })} />
+            <p className="text-xs text-slate-500">{t('sales.stockHelp')}</p>
+            <Button className="w-full" disabled={saleBusy} onClick={() => void confirmSale()}>{saleBusy ? t('containers.saving') : t('sales.confirmSale')}</Button>
+          </div>}
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Sale Modal */}
       <Dialog
         open={Boolean(editingItem)}
@@ -747,37 +768,7 @@ export default function SalesListScreen() {
                 )}
               </div>
 
-              <div>
-                <Label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  {t("sales.statusLabel", { defaultValue: "Sale Status" })}
-                </Label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditSaleStatus("for_sale")}
-                    className={`h-9 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      editSaleStatus === "for_sale"
-                        ? "border-amber-500 bg-amber-50 text-amber-900"
-                        : "border-slate-200 bg-white text-slate-600"
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>{t("sales.statusForSale", { defaultValue: "For Sale" })}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditSaleStatus("sold")}
-                    className={`h-9 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      editSaleStatus === "sold"
-                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                        : "border-slate-200 bg-white text-slate-600"
-                    }`}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{t("sales.statusSold", { defaultValue: "Sold" })}</span>
-                  </button>
-                </div>
-              </div>
+              <p className="text-xs text-slate-500">{t("sales.statusHelp")}</p>
 
               <div>
                 <Label className="text-xs font-bold text-slate-700 block mb-1.5">
@@ -786,9 +777,8 @@ export default function SalesListScreen() {
                 <div className="relative">
                   <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
-                    type="number"
-                    min={0}
-                    step={0.01}
+                    type="text"
+                    inputMode="decimal"
                     value={editSalePrice}
                     onChange={(e) => setEditSalePrice(e.target.value)}
                     placeholder="0.00"
@@ -926,9 +916,8 @@ export default function SalesListScreen() {
                 <div className="relative">
                   <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
-                    type="number"
-                    min={0}
-                    step={0.01}
+                    type="text"
+                    inputMode="decimal"
                     value={addSalePrice}
                     onChange={(e) => setAddSalePrice(e.target.value)}
                     placeholder="0.00"
@@ -937,25 +926,7 @@ export default function SalesListScreen() {
                 </div>
               </div>
 
-              <div>
-                <Label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  {t("sales.statusLabel", { defaultValue: "Sale Status" })}
-                </Label>
-                <select
-                  value={addSaleStatus}
-                  onChange={(e) =>
-                    setAddSaleStatus(e.target.value === "sold" ? "sold" : "for_sale")
-                  }
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="for_sale">
-                    {t("sales.statusForSale", { defaultValue: "For Sale" })}
-                  </option>
-                  <option value="sold">
-                    {t("sales.statusSold", { defaultValue: "Sold" })}
-                  </option>
-                </select>
-              </div>
+              <p className="text-xs text-slate-500 self-center">{t("sales.statusHelp")}</p>
             </div>
 
             <div>

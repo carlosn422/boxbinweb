@@ -23,7 +23,7 @@
     "continue": "Continuar con el pago nativo",
     "unavailable": "El pago nativo no está disponible. Revisa la configuración de la app.",
     "pending": "No pudimos confirmar el resultado. Reintenta para consultar el mismo pago antes de iniciar otro."
-},
+  },
   "billingSheet": {
     "securePurchase": "Compra en BoxBin",
     "stripeSecure": "Pago seguro con Stripe",
@@ -33,11 +33,10 @@
     "oneTime": "Pago único",
     "oneTimeNote": "Compra única de tokens. Este paquete no genera una suscripción ni cargos recurrentes.",
     "tokensBenefit": "Úsalos con BoxBin Copilot",
-
     "close": "Cerrar",
     "savedMethod": "Se utilizará tu método de pago guardado. Stripe calculará cualquier ajuste correspondiente al cambio de plan.",
     "confirmUpgrade": "Confirmar cambio de plan"
-},
+  },
   "nativePortal": {
     "back": "Volver",
     "backToApp": "Volver a la app"
@@ -1208,7 +1207,7 @@
     "addItemToSales": "Poner artículo en venta",
     "addToSalesBtn": "Agregar a Lista de Ventas",
     "kpiForSale": "Publicaciones activas (En venta)",
-    "kpiSold": "Artículos vendidos",
+    "kpiSold": "Unidades vendidas",
     "kpiTotalValue": "Portafolio total de ventas",
     "itemsCount": "{{count}} artículos en lista de ventas",
     "filterAll": "Todos",
@@ -1224,7 +1223,7 @@
     "markForSaleBtn": "Volver a poner en venta",
     "editListing": "Editar publicación de venta",
     "removeFromSales": "Quitar de lista de ventas",
-    "removeConfirmDesc": "¿Quitar \"{{name}}\" de tu lista de ventas? El artículo seguirá guardado en su caja.",
+    "removeConfirmDesc": "¿Retirar {{name}} de la lista de ventas? Las ventas registradas se conservarán en el historial.",
     "statusLabel": "Estatus de venta",
     "priceLabel": "Precio de venta ($ USD)",
     "urlLabel": "URL de publicación (eBay, Amazon, Marketplace...)",
@@ -1241,7 +1240,35 @@
     "markedSoldToast": "\"{{name}}\" marcado como vendido",
     "markedForSaleToast": "\"{{name}}\" marcado como en venta",
     "removedFromSalesToast": "\"{{name}}\" quitado de la lista de ventas",
-    "addedToSalesToast": "\"{{name}}\" agregado a la lista de ventas"
+    "addedToSalesToast": "\"{{name}}\" agregado a la lista de ventas",
+    "history": "Historial de ventas",
+    "historyHelp": "Las ventas registradas se conservan aunque retires el anuncio o elimines el artículo.",
+    "historyRetry": "No se pudo cargar el historial. Reintentar",
+    "noHistory": "Todavía no hay ventas registradas.",
+    "legacySale": "Registro manual anterior; no se descontaron existencias.",
+    "reversed": "Anulada",
+    "reverse": "Anular venta",
+    "reverseConfirm": "¿Anular esta venta? Se devolverán las existencias que descontó. El registro se conservará en el historial.",
+    "saleRecorded": "Venta registrada y existencias actualizadas.",
+    "saleReversed": "Venta anulada.",
+    "recordSale": "Registrar venta",
+    "viewHistory": "Ver ventas",
+    "availableQuantity": "Disponibles: {{count}}",
+    "soldQuantity": "Cantidad vendida",
+    "unitPrice": "Precio de venta por unidad (USD)",
+    "stockHelp": "Solo se descontará esta cantidad. Este registro no realiza ningún cobro al comprador.",
+    "confirmSale": "Confirmar venta",
+    "errors": {
+      "SALES_INVALID_PRICE": "Escribe un precio válido, no negativo y con un máximo de dos decimales.",
+      "SALES_INVALID_QUANTITY": "Escribe una cantidad válida que no supere las existencias disponibles.",
+      "SALES_INVALID_URL": "Escribe una URL de anuncio válida con http o https.",
+      "SALES_FORBIDDEN": "No puedes modificar las ventas de este inventario.",
+      "SALES_REQUEST_MISMATCH": "Esta solicitud ya se utilizó. Recarga el inventario antes de registrar otra venta.",
+      "SALES_STOCK_CHANGED": "Las existencias cambiaron. Actualiza el inventario antes de registrar esta venta.",
+      "SALES_ITEM_REMOVED": "El artículo se eliminó del inventario. Esta venta no puede devolver existencias."
+    },
+    "fullSaleConfirm": "¿Registrar la venta de todas las unidades disponibles de este artículo? Para vender solo una parte, usa la lista de ventas.",
+    "statusHelp": "Usa Registrar venta para descontar existencias o anula una venta desde el historial para devolverlas."
   },
   "appDownload": {
     "title": "Prueba la app de BoxBin",

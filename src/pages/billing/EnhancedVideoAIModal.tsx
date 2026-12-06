@@ -314,7 +314,7 @@ const EnhancedVideoAIModal: React.FC<EnhancedVideoAIModalProps> = ({
         description: item.description || "",
         quantity: 1,
         cuantity: "1",
-        value: salePayload.sale_price ? Number(salePayload.sale_price) : estVal,
+        value: estVal,
         ...salePayload,
         tags: item.tags || [],
         confidence: Number.isFinite(Number(item.confidence)) ? Number(item.confidence) : null,
