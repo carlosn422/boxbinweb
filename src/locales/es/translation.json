@@ -1376,5 +1376,23 @@
     "return": "Volver a BoxBin",
     "returnDescription": "Al volver, BoxBin consultará el estado actualizado de tu suscripción y tus tokens.",
     "returnFallback": "Si el botón no abre la app, ábrela manualmente. No necesitas pagar otra vez."
+  },
+  "buyMinutes": {
+    "context": "Llamada con BoxBin",
+    "title": "Sigue hablando con BoxBin",
+    "subtitle": "Tu tiempo de llamada se agotó. Compra tokens y vuelve para iniciar tu llamada de nuevo.",
+    "choose": "Elige tu tiempo aproximado de llamada",
+    "approxMinutes": "≈ {{minutes}} min de llamadas",
+    "tokens": "{{tokens}} tokens",
+    "packageLabel": "Comprar {{tokens}} tokens por {{price}}, aproximadamente {{minutes}} minutos de llamadas",
+    "estimateNote": "Estimación de {{rate}} tokens por minuto, cobrados en bloques de 30 segundos. Supone usar todos los tokens en llamadas; las otras funciones de IA comparten el saldo. El límite por llamada de tu plan sigue aplicando.",
+    "loading": "Cargando paquetes de tokens…",
+    "loadFailed": "No pudimos cargar los paquetes. Reintenta o abre la tienda de tokens.",
+    "empty": "No hay paquetes de tokens disponibles por ahora.",
+    "retry": "Reintentar",
+    "allPackages": "Abrir tienda de tokens",
+    "openFailed": "No pudimos abrir la tienda de tokens. Inténtalo de nuevo.",
+    "text": "Cambiar al chat",
+    "close": "Cerrar"
   }
 }

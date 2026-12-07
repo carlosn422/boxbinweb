@@ -1376,5 +1376,23 @@
     "return": "Return to BoxBin",
     "returnDescription": "When you return, BoxBin will fetch your updated subscription and token balance.",
     "returnFallback": "If the button does not open the app, open it manually. You do not need to pay again."
+  },
+  "buyMinutes": {
+    "context": "BoxBin call",
+    "title": "Keep talking with BoxBin",
+    "subtitle": "Your call time has run out. Buy tokens, then return to start your call again.",
+    "choose": "Choose your approximate call time",
+    "approxMinutes": "≈ {{minutes}} min of calls",
+    "tokens": "{{tokens}} tokens",
+    "packageLabel": "Buy {{tokens}} tokens for {{price}}, approximately {{minutes}} minutes of calls",
+    "estimateNote": "Estimated at {{rate}} tokens per minute, billed in 30-second blocks. Time assumes all tokens are used for calls; other AI features share this balance. Your plan’s per-call limit still applies.",
+    "loading": "Loading token packages…",
+    "loadFailed": "We couldn’t load the packages. Try again or open the token store.",
+    "empty": "No token packages are available right now.",
+    "retry": "Try again",
+    "allPackages": "Open token store",
+    "openFailed": "The token store couldn’t open. Please try again.",
+    "text": "Switch to chat",
+    "close": "Close"
   }
 }

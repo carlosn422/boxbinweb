@@ -14,6 +14,8 @@ import { CopilotProposalFields } from './CopilotProposalFields';
 import { useCopilotViewport } from './useCopilotViewport';
 import { toast } from 'sonner';
 import { CopilotArtifactEditor } from './CopilotArtifactEditor';
+import { BuyCallTokensDialog } from './BuyCallTokensDialog';
+import { tokenPurchasePath } from '@/services/tokenPackages';
 import { SafeMarkdown, SearchSuggestions } from './SafeMarkdown';
 import { CopilotVoiceStream, type LiveState } from '@/services/copilotVoiceStream';
 import { openPermissionSettings } from '@/services/appPermissions';
@@ -468,8 +470,12 @@ export function BoxBinCopilotDrawer() {
       },
       onWarning: (message, detail) => {
         if (isCurrentCall()) {
-          if (['COPILOT_VOICE_CREDIT', 'COPILOT_INSUFFICIENT_TOKENS', 'COPILOT_SUBSCRIPTION'].includes(detail?.code || '')) {
-            setOutOfCallTime(true); setVoiceWarning(''); return;
+          if (detail?.code === 'COPILOT_SUBSCRIPTION') {
+            setOutOfCallTime(false); setVoiceWarning('');
+            setBillingCta({ code: detail.code }); cancelVoice(); return;
+          }
+          if (['COPILOT_VOICE_CREDIT', 'COPILOT_INSUFFICIENT_TOKENS'].includes(detail?.code || '')) {
+            setOutOfCallTime(true); setVoiceWarning(''); cancelVoice(); return;
           }
           setVoiceWarning(message);
           const lower = message.toLowerCase();
@@ -1093,15 +1099,6 @@ export function BoxBinCopilotDrawer() {
               </div>
             ) : null}
             {voiceWarning && <div role="status" className="mb-2 text-xs leading-relaxed text-amber-800"><span>{voiceWarning}</span>{voiceWarning === ct('micPermissionSettings') && <button className="ml-2 underline" onClick={openPermissionSettings}>{t('permissions.title')}</button>}</div>}
-            {outOfCallTime && !callActive && <div role="alert" className="mb-2 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
-              <p className="font-semibold">{ct('outOfCallTimeTitle')}</p>
-              {!!quota && !!renewalDateLabel && <p>{ct('callTimeComesBack', { seconds: quota.limits.monthlyVoiceSeconds, date: renewalDateLabel })}</p>}
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => { setIsOpen(false); navigate('/tokensai'); }}>{ct('buyTokensAction')}</Button>
-                <Button size="sm" variant="outline" onClick={() => { setIsOpen(false); navigate('/subscription'); }}>{ct('upgradePlanAction')}</Button>
-                <Button size="sm" variant="ghost" onClick={() => { setOutOfCallTime(false); composer.current?.focus(); }}>{ct('textBoxBinInstead')}</Button>
-              </div>
-            </div>}
             {billingCta && (
               <div role="alert" className="mb-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
                 <p className="leading-relaxed">
@@ -1109,7 +1106,7 @@ export function BoxBinCopilotDrawer() {
                   {billingCta.requiredTokens ? ` (${ct('tokensRequiredCta', { tokens: billingCta.requiredTokens })})` : ''}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
+                  {billingCta.code !== 'COPILOT_SUBSCRIPTION' && <Button
                     type="button"
                     size="sm"
                     onClick={() => { setIsOpen(false); navigate('/tokensai'); }}
@@ -1117,7 +1114,7 @@ export function BoxBinCopilotDrawer() {
                   >
                     <Coins className="size-3.5 text-amber-400" />
                     <span>{ct('buyTokensAction')}</span>
-                  </Button>
+                  </Button>}
                   <Button
                     type="button"
                     size="sm"
@@ -1150,6 +1147,12 @@ export function BoxBinCopilotDrawer() {
         </>}
       </DialogContent>
     </Dialog>
+
+    <BuyCallTokensDialog open={isOpen && outOfCallTime && !callActive}
+      voiceBlockCost={quota?.tokenCosts.voiceBlock30s}
+      onClose={() => { setOutOfCallTime(false); requestAnimationFrame(() => composer.current?.focus()); }}
+      onText={() => { setOutOfCallTime(false); setVoiceMode('text'); requestAnimationFrame(() => composer.current?.focus()); }}
+      onBuy={priceId => { setOutOfCallTime(false); setIsOpen(false); navigate(tokenPurchasePath(priceId)); }} />
 
     {artifact && <CopilotArtifactEditor key={artifact.msgId} requestId={artifact.msgId} proposal={artifact.proposal} userName={currentUser?.displayName || ct('user')} binName={context?.activeBin?.name} locationName={context?.activeBin?.location?.name} onClose={() => setArtifact(null)} onBuyTokens={() => { setArtifact(null); setIsOpen(false); navigate('/tokensai'); }} onBillingUpdate={applyBillingUpdate} onComplete={(data, resultMessage) => {
       void completeProposal(artifact.msgId, {

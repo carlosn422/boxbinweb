@@ -1,0 +1,24 @@
+.call-token-backdrop { position: fixed; inset: 0; z-index: 1002; background: rgb(24 25 28 / 60%); }
+.call-token-dialog { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); z-index: 1003; display: flex; flex-direction: column; width: min(100%, 480px); max-height: calc(100dvh - max(16px, env(safe-area-inset-top))); border-radius: 30px 30px 0 0; background: #fdf8ee; color: #24262c; overflow: hidden; font-family: 'Fredoka', sans-serif; box-shadow: 0 24px 80px rgb(0 0 0 / 20%); }
+.call-token-handle { flex-shrink: 0; width: 38px; height: 5px; border-radius: 4px; background: #d8d2c7; align-self: center; margin-top: 10px; }
+.call-token-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 22px 0; flex-shrink: 0; }
+.call-token-header > span { display: flex; align-items: center; gap: 7px; color: #806000; font-size: 14px; }
+.call-token-close { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #f0ebe1; flex-shrink: 0; }
+.call-token-content { display: flex; flex-direction: column; gap: 12px; padding: 8px 22px calc(max(16px, env(safe-area-inset-bottom)) + 8px); overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.call-token-content h2 { font-size: 27px; font-weight: 700; line-height: 1.2; }
+.call-token-content > p { font-size: 16px; line-height: 22px; color: #67645f; }
+.call-token-content h3 { font-size: 14px; font-weight: 600; margin-top: 8px; }
+.call-token-pack { display: flex; flex-shrink: 0; width: 100%; align-items: center; gap: 12px; border: 1.5px solid #e7d7a6; border-radius: 20px; padding: 16px; background: white; text-align: left; }
+.call-token-pack:hover { background: #fff9e6; border-color: #cba22a; }
+.call-token-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 15px; background: #fff1bd; color: #806000; flex-shrink: 0; }
+.call-token-pack-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.call-token-pack-info strong { font-size: 22px; line-height: 1.2; font-weight: 600; }
+.call-token-pack-info > span { font-size: 14px; color: #67645f; }
+.call-token-pack-info b { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.call-token-dialog svg { flex-shrink: 0; }
+.call-token-content .call-token-explanation { display: flex; gap: 7px; font-size: 13px; line-height: 19px; color: #73706a; margin-top: 2px; }
+.call-token-text { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 16px 0; border-top: 1px solid #e8e1d6; margin-top: 2px; }
+.call-token-text, .call-token-store, .call-token-feedback button { font-size: 15px; font-weight: 600; min-height: 44px; flex-shrink: 0; }
+.call-token-feedback { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0; font-size: 14px; text-align: center; }
+.call-token-dialog button:focus-visible { outline: 3px solid #806000; outline-offset: -3px; }
+@media (min-width: 640px) { .call-token-dialog { top: 50%; bottom: auto; transform: translate(-50%, -50%); max-height: calc(100dvh - 48px); border-radius: 30px; } }

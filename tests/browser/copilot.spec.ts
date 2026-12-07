@@ -274,6 +274,7 @@ test('Devin web: denied or revoked microphone never prompts during a call and te
 
 test('Devin web: ringtone greets once, renewal keeps the call and credit farewell offers more time', async ({page}) => {
   const live = await liveFixture(page);
+  await callTokenCatalog(page);
   await expect(page.getByText(/Hey BoxBin/)).toHaveCount(0);
   await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
   await expect.poll(() => live.controls.filter(c => c.type === 'greet').length).toBe(1);
@@ -284,7 +285,7 @@ test('Devin web: ringtone greets once, renewal keeps the call and credit farewel
   expect(live.controls.filter(c => c.type === 'greet').length).toBe(1);
   live.send({type:'turn_complete',id:'bye-2',input:'',interrupted:false,answer:{reply:'Terminamos nuestro tiempo. ¡Hasta luego!',suggestedActions:[],suggestedQuestions:[]}});
   live.send({type:'ended',code:'COPILOT_VOICE_CREDIT'});
-  await expect(page.getByText('Usamos todo nuestro tiempo de llamada',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog', {name:'Sigue hablando con BoxBin', exact:true})).toBeVisible();
   await expect(page.getByText('Consulta por voz (sin transcripción disponible).',{exact:true})).toHaveCount(0);
   await expect.poll(() => live.state.chats.some(c => c.messages.some((m:any) => m.id === 'voice-greet-bye-2'))).toBe(true);
   const stored = live.state.chats.flatMap(c => c.messages);
@@ -314,4 +315,71 @@ test('Devin web: hangup during ringtone cancels the greeting and all capture', a
   await page.waitForTimeout(4200);
   expect(live.controls.filter(c => c.type === 'greet')).toHaveLength(0);
   await expect.poll(() => page.evaluate(() => (window as any).__micStreams.every((s:MediaStream) => s.getTracks().every(t => t.readyState === 'ended')))).toBe(true);
+});
+
+async function callTokenCatalog(page: Page) {
+  const state = { fail: false, operations: [] as string[] };
+  await page.route('**/functions/v1/boxbin-billing', route => {
+    const body = route.request().postDataJSON(); state.operations.push(body.operation);
+    if (body.operation === 'saved_payment_methods') return route.fulfill({contentType:'application/json',body:JSON.stringify({methods:[]})});
+    if (body.operation !== 'plans') throw new Error('Unexpected payment mutation: ' + body.operation);
+    return route.fulfill({ status: state.fail ? 503 : 200, contentType: 'application/json', body: JSON.stringify(state.fail ? { error: 'unavailable' } : [
+      { id:'price_small', unit_amount:100, currency:'usd', metadata:{tokens:'4000'}, product:{name:'4,000 AI Tokens'} },
+      { id:'price_large', unit_amount:300, currency:'usd', metadata:{tokens:'15000'}, product:{name:'15,000 AI Tokens'} },
+    ]) });
+  });
+  return state;
+}
+
+for (const width of [320, 390, 1280]) {
+  test(`Call credit selector shows real packs and opens the selected checkout (${width}px)`, async ({page}) => {
+    await page.setViewportSize({width, height:width === 320 ? 568 : 844});
+    const live = await liveFixture(page);
+    const billing = await callTokenCatalog(page);
+    await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+    await expect.poll(() => live.controls.some(c => c.type === 'start')).toBe(true);
+    live.send({type:'ended',code:'COPILOT_VOICE_CREDIT'});
+    const dialog = page.getByRole('dialog',{name:'Sigue hablando con BoxBin',exact:true});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('≈ 10 min de llamadas',{exact:true})).toBeVisible();
+    await expect(dialog.getByText('≈ 37,5 min de llamadas',{exact:true})).toBeVisible();
+    await expect(dialog.getByText(/Coming soon|Próximamente/)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as any).__micStreams.every((s:MediaStream) => s.getTracks().every(t => t.readyState === 'ended')))).toBe(true);
+    await dialog.getByRole('button',{name:'Cambiar al chat',exact:true}).scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole('button',{name:'Cambiar al chat',exact:true})).toBeInViewport();
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await dialog.locator('.call-token-content').evaluate(node => node.scrollTop = 0);
+    await page.screenshot({path:`/private/tmp/boxbin-call-token-web-${width}.png`, fullPage:true});
+    await dialog.getByRole('button',{name:/Comprar 15[.,]000 tokens/}).click();
+    await expect(page).toHaveURL(/\/tokens-ai$/);
+    await expect(page.getByRole('button',{name:/Comprar 15,000 tokens/})).toBeVisible();
+    expect(billing.operations.every(op => ['plans', 'saved_payment_methods'].includes(op))).toBe(true);
+  });
+}
+
+test('Call credit selector retries catalog failure and switches back to chat', async ({page}) => {
+  const live = await liveFixture(page);
+  const billing = await callTokenCatalog(page); billing.fail = true;
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect.poll(() => live.controls.some(c => c.type === 'start')).toBe(true);
+  live.send({type:'error',code:'COPILOT_INSUFFICIENT_TOKENS'});
+  const dialog = page.getByRole('dialog',{name:'Sigue hablando con BoxBin',exact:true});
+  await expect(dialog.getByText(/No pudimos cargar los paquetes/)).toBeVisible();
+  billing.fail = false;
+  await dialog.getByRole('button',{name:'Reintentar',exact:true}).click();
+  await expect(dialog.getByText('≈ 10 min de llamadas',{exact:true})).toBeVisible();
+  await dialog.getByRole('button',{name:'Cambiar al chat',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:'Consulta al copiloto',exact:true})).toBeFocused();
+});
+
+test('An inactive subscription does not offer call tokens as a subscription repair', async ({page}) => {
+  const live = await liveFixture(page);
+  const billing = await callTokenCatalog(page);
+  await page.getByRole('button',{name:'Iniciar llamada con BoxBin',exact:true}).click();
+  await expect.poll(() => live.controls.some(c => c.type === 'start')).toBe(true);
+  live.send({type:'error',code:'COPILOT_SUBSCRIPTION'});
+  await expect(page.getByRole('button',{name:'Mejorar Plan',exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Sigue hablando con BoxBin',exact:true})).toHaveCount(0);
+  expect(billing.operations).toHaveLength(0);
 });
