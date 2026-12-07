@@ -791,3 +791,54 @@ test('iOS continue is followed directly by exactly Terms and Privacy links', asy
   expect(legal!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
   await page.screenshot({ path: info.outputPath('continue-terms-privacy.png'), fullPage: true });
 });
+
+for (const native of [false, true]) {
+  test(`call token link selects the exact package once (${native ? 'iOS' : 'browser'})`, async ({ page }) => {
+    const state = await billingPage(page, null);
+    state.catalog = [
+      { id: 'price_small', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: 'Small token pack' } },
+      { id: 'price_large', unit_amount: 300, currency: 'usd', metadata: { tokens: '15000' }, product: { name: 'Large token pack' } },
+    ];
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (native) await page.addInitScript(() => {
+      const w = window as any; w.__externalRequests = []; w.__BOXBIN_EXTERNAL_CHECKOUT__ = true;
+      w.ReactNativeWebView = { postMessage: (message: string) => {
+        const data = JSON.parse(message);
+        if (data.type === 'EXTERNAL_CHECKOUT_REQUEST') {
+          w.__externalRequests.push(data);
+          window.dispatchEvent(new CustomEvent('boxbin:external-checkout-result', { detail: { requestId: data.requestId, status: 'opened' } }));
+        }
+      } };
+    });
+    await page.goto('/tokens-ai?price=price_large');
+    await expect(page).toHaveURL(/\/tokens-ai$/);
+    if (native) {
+      await expect.poll(() => page.evaluate(() => (window as any).__externalRequests.length)).toBe(1);
+      expect(await page.evaluate(() => (window as any).__externalRequests[0])).toMatchObject({ kind: 'tokens', priceId: 'price_large', userId: owner });
+      await expect(page.getByLabel('Test card')).toHaveCount(0);
+    } else {
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog').getByText('Large token pack', { exact: true }).first()).toBeVisible();
+      await expect(page.getByLabel('Test card')).toBeVisible();
+      await page.getByRole('button', { name: en.billingSheet.close, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    expect(state.requests.every(r => ['plans', 'saved_payment_methods'].includes(r.operation))).toBe(true);
+    expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
+    await page.reload();
+    await expect(page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true })).toHaveCount(2);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    if (native) expect(await page.evaluate(() => (window as any).__externalRequests.length)).toBe(0);
+  });
+}
+
+test('call token link rejects an unavailable package without starting a payment', async ({ page }) => {
+  const state = await billingPage(page, null);
+  state.catalog = [{ id: 'price_small', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: 'Small token pack' } }];
+  await page.goto('/tokens-ai?price=price_removed');
+  await expect(page).toHaveURL(/\/tokens-ai$/);
+  await expect(page.getByText(en.walletCheckout.offerChanged, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Test card')).toHaveCount(0);
+  expect(state.operations.length).toBeGreaterThan(0);
+  expect(state.operations.every(operation => operation === 'plans')).toBe(true);
+});

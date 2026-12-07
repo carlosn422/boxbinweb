@@ -33,7 +33,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useTranslation } from "react-i18next";
 import TokenCheckoutForm from "./TokenCheckoutForm.tsx";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 
 
@@ -55,15 +55,17 @@ export default function TokensPurchasePage() {
   const { t } = useTranslation();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const handledPrice = useRef<string | null>(null);
   const [userTokens, setUserTokens] = useState<number>(0);
   const [tokenPackages, setTokenPackages] = useState<any[]>([]);
   const [selectedPackage, setSelectedPackage] = useState<string>("");
   const external = useExternalCheckoutLaunch();
-  const selectOffer = (id: string) => {
+  const selectOffer = useCallback((id: string) => {
     if (usesExternalCheckout() && tokenPackages.some(offer => offer.id === id && offer.unit_amount > 0)) {
       void external.open('tokens', id);
     } else setSelectedPackage(id);
-  };
+  }, [tokenPackages, external.open]);
   const [loading, setLoading] = useState(true);
   const [compactPaywall] = useState(prefersCheckoutSheet);
   const [claimingFree, setClaimingFree] = useState(false);
@@ -125,6 +127,23 @@ export default function TokensPurchasePage() {
   useEffect(() => {
     fetchTokenPackages();
   }, [fetchTokenPackages]);
+
+  // A call-time package link selects only a currently available catalog entry.
+  // Consume the request before launching so a Safari return/re-render cannot reopen it.
+  useEffect(() => {
+    const price = searchParams.get('price');
+    if (!price) { handledPrice.current = null; return; }
+    if (!currentUser || loading || isLoading || error || handledPrice.current === price) return;
+    handledPrice.current = price;
+    const remaining = new URLSearchParams(searchParams);
+    remaining.delete('price');
+    setSearchParams(remaining, { replace: true });
+    if (/^price_[a-zA-Z0-9]+$/.test(price) && tokenPackages.some(pkg => pkg.id === price && pkg.active !== false)) {
+      selectOffer(price);
+    } else {
+      toast.error(t('walletCheckout.offerChanged'));
+    }
+  }, [currentUser, loading, isLoading, error, searchParams, setSearchParams, tokenPackages, selectOffer, t]);
 
   if (loading) {
     if (isReactNativeWebView()) return null;
