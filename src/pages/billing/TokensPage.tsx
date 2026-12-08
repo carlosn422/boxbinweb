@@ -60,8 +60,10 @@ export default function TokensPurchasePage() {
   const [userTokens, setUserTokens] = useState<number>(0);
   const [tokenPackages, setTokenPackages] = useState<any[]>([]);
   const [selectedPackage, setSelectedPackage] = useState<string>("");
+  const [highlightedPackage, setHighlightedPackage] = useState('');
   const external = useExternalCheckoutLaunch();
   const selectOffer = useCallback((id: string) => {
+    if (isReactNativeWebView()) setHighlightedPackage(id);
     if (usesExternalCheckout() && tokenPackages.some(offer => offer.id === id && offer.unit_amount > 0)) {
       void external.open('tokens', id);
     } else setSelectedPackage(id);
@@ -72,6 +74,14 @@ export default function TokensPurchasePage() {
   const [hoveredPackage, setHoveredPackage] = useState<string>("");
 
   const checkoutRef = useRef<HTMLDivElement>(null);
+  const packagePickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!highlightedPackage) return;
+    const card = Array.from(packagePickerRef.current?.querySelectorAll<HTMLElement>('[data-offer-id]') || [])
+      .find(item => item.dataset.offerId === highlightedPackage);
+    card?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  }, [highlightedPackage]);
 
   // Scroll to checkout form when a package is selected
   useEffect(() => {
@@ -129,7 +139,8 @@ export default function TokensPurchasePage() {
   }, [fetchTokenPackages]);
 
   // A call-time package link selects only a currently available catalog entry.
-  // Consume the request before launching so a Safari return/re-render cannot reopen it.
+  // Native links only highlight the offer. Opening payment requires a new tap;
+  // never send an external checkout request from a route-loading effect.
   useEffect(() => {
     const price = searchParams.get('price');
     if (!price) { handledPrice.current = null; return; }
@@ -139,7 +150,8 @@ export default function TokensPurchasePage() {
     remaining.delete('price');
     setSearchParams(remaining, { replace: true });
     if (/^price_[a-zA-Z0-9]+$/.test(price) && tokenPackages.some(pkg => pkg.id === price && pkg.active !== false)) {
-      selectOffer(price);
+      if (isReactNativeWebView()) setHighlightedPackage(price);
+      else selectOffer(price);
     } else {
       toast.error(t('walletCheckout.offerChanged'));
     }
@@ -280,7 +292,7 @@ export default function TokensPurchasePage() {
         </div>
 
         {/* Token Packages Section */}
-        <div className="space-y-3">
+        <div ref={packagePickerRef} className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
               {t("tokens.selectPackageTitle", { defaultValue: "Select Token Package" })}
@@ -330,14 +342,15 @@ export default function TokensPurchasePage() {
           ) : compactPaywall ? (<>
             {external.error && <p role="alert" className="text-sm text-red-600">{external.error}</p>}
             <BillingPaywall title={t('billingSheet.tokensTitle')} subtitle={t('tokens.heroSubtitle')}
-              selected={external.opening || selectedPackage} disabled={!!external.opening} onSelect={selectOffer} selectLabel={t('tokens.selectPackageBtn')} footnote={t('billingSheet.oneTimeNote')}
+              selected={external.opening || selectedPackage || highlightedPackage} disabled={!!external.opening} onSelect={selectOffer} selectLabel={t('tokens.selectPackageBtn')}
+              selectedLabel={highlightedPackage ? t('externalCheckout.continue') : undefined} footnote={t('billingSheet.oneTimeNote')}
               offers={tokenPackages.map(pkg => ({ id: pkg.id, name: pkg.product?.name || t('tokens.package'), price: new Intl.NumberFormat(undefined, { style: 'currency', currency: pkg.currency || 'usd' }).format(pkg.unit_amount / 100),
                 detail: `${Number(pkg.metadata.tokens).toLocaleString()} ${t('tokens.aiTokensLabel')}`, benefits: [t('billingSheet.oneTime'), t('billingSheet.tokensBenefit')],
               }))} /></>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {tokenPackages.map((pkg, index) => {
-                const isSelected = selectedPackage === pkg.id;
+                const isSelected = (selectedPackage || highlightedPackage) === pkg.id;
                 const isHovered = hoveredPackage === pkg.id;
                 const isPopular = index === Math.floor(tokenPackages.length / 2);
                 const tokenAmount = parseInt(pkg.metadata?.tokens || "0");
@@ -348,6 +361,7 @@ export default function TokensPurchasePage() {
                 return (
                   <div
                     key={pkg.id}
+                    data-offer-id={pkg.id}
                     onClick={() => selectOffer(pkg.id)}
                     onMouseEnter={() => setHoveredPackage(pkg.id)}
                     onMouseLeave={() => setHoveredPackage("")}
@@ -476,9 +490,7 @@ export default function TokensPurchasePage() {
                         <span className="flex items-center gap-1.5">
                           <Check className="w-3.5 h-3.5" />
                           <span>
-                            {t("tokens.selectedPackageBtn", {
-                              defaultValue: "Selected Package",
-                            })}
+                            {highlightedPackage === pkg.id ? t('externalCheckout.continue') : t("tokens.selectedPackageBtn", { defaultValue: "Selected Package" })}
                           </span>
                         </span>
                       ) : (

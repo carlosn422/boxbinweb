@@ -793,7 +793,7 @@ test('iOS continue is followed directly by exactly Terms and Privacy links', asy
 });
 
 for (const native of [false, true]) {
-  test(`call token link selects the exact package once (${native ? 'iOS' : 'browser'})`, async ({ page }) => {
+  test(`call token link selects the exact package once (${native ? 'iOS' : 'browser'})`, async ({ page }, info) => {
     const state = await billingPage(page, null);
     state.catalog = [
       { id: 'price_small', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: 'Small token pack' } },
@@ -811,8 +811,19 @@ for (const native of [false, true]) {
       } };
     });
     await page.goto('/tokens-ai?price=price_large');
-    await expect(page).toHaveURL(/\/tokens-ai$/);
+    // Ordinary browsers also run the initial brand intro before mounting routes.
+    await expect(page).toHaveURL(/\/tokens-ai$/, { timeout: 15000 });
     if (native) {
+      const selected = page.locator('[data-offer-id="price_large"]');
+      await expect(selected).toHaveAttribute('data-selected', 'true');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(selected.getByRole('button', { name: en.externalCheckout.continue, exact: true })).toBeInViewport();
+      expect(await page.evaluate(() => (window as any).__externalRequests.length)).toBe(0);
+      await page.screenshot({ path: info.outputPath('webview-preselected-token-pack.png') });
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect(selected).toHaveAttribute('data-selected', 'true');
+      expect(await page.evaluate(() => (window as any).__externalRequests.length)).toBe(0);
+      await selected.getByRole('button', { name: en.externalCheckout.continue, exact: true }).click();
       await expect.poll(() => page.evaluate(() => (window as any).__externalRequests.length)).toBe(1);
       expect(await page.evaluate(() => (window as any).__externalRequests[0])).toMatchObject({ kind: 'tokens', priceId: 'price_large', userId: owner });
       await expect(page.getByLabel('Test card')).toHaveCount(0);
