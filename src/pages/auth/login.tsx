@@ -8,6 +8,7 @@ import { LanguageSelector } from "@/components/layout/LanguageSelector";
 import { AppDownloadBanner } from "@/components/layout/AppDownloadBanner";
 import { LEGAL_LINKS } from "@/config/appLinks";
 import { Link } from "react-router-dom";
+import EmailAuthForm from './EmailAuthForm';
 import {
   QrCode,
   Search,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 
 const LoginPage = () => {
+  const [emailOpen, setEmailOpen] = useState(false);
   const [isLoading, setIsLoading] = useState<{
     google: boolean;
     apple: boolean;
@@ -183,7 +185,7 @@ const LoginPage = () => {
                 )}
 
                 {/* Unified, Premium OAuth Providers */}
-                <div className="space-y-3">
+                {emailOpen ? <EmailAuthForm onBack={() => setEmailOpen(false)} /> : <div className="space-y-3">
                   {/* Google */}
                   <button
                     type="button"
@@ -233,7 +235,10 @@ const LoginPage = () => {
                     <span>{t("auth.continueWithApple") || "Continue with Apple"}</span>
                   </button>
 
-                </div>
+                  <button type="button" onClick={() => setEmailOpen(true)} disabled={anyLoading} className="w-full min-h-11 px-2 py-2 text-sm text-slate-500 hover:text-slate-900 underline underline-offset-4 rounded-lg focus-visible:outline-2 focus-visible:outline-brand-400 disabled:opacity-60">
+                    {t('emailAuth.continue')}
+                  </button>
+                </div>}
 
                 {/* Security Footer */}
                 <div className="mt-8 pt-5 border-t border-slate-100 flex items-center justify-center space-x-2 text-xs text-slate-400">

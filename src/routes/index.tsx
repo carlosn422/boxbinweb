@@ -4,6 +4,7 @@ import { isReactNativeWebView } from '@/lib/nativeApp';
 // routes/index.tsx - ACTUALIZADO
 import { useAuth } from "@/context/AuthContext";
 import LoginPage from "@/pages/auth/login";
+import ResetPasswordPage from '@/pages/auth/ResetPasswordPage';
 import HomeScreen from "@/pages/dashboard/home";
 import BillingPage from "@/pages/billing";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
@@ -14,7 +15,7 @@ import {
   useLocation,
 } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, syncUserProfile } from "@/lib/supabase";
 import { SmartLabelsPage } from "@/pages/smart-labels";
 import BinDetailsPage from "@/pages/dashboard/binDetail";
 import { LocationsManager } from "@/pages/dashboard/Locations";
@@ -29,26 +30,30 @@ import NotFoundPage from "./NotFoundPage";
 import TokensPurchasePage from "@/pages/billing/TokensPage";
 
 // Componente para proteger rutas
-const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+const ProtectedRoute = ({ children, requireSubscription = true }: { children: React.ReactNode; requireSubscription?: boolean }) => {
   const { currentUser, loading } = useAuth();
   const [hasSubscription, setHasSubscription] = useState(false);
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
 
   useEffect(() => {
+    let alive = true;
     const checkSubscription = async () => {
       if (currentUser) {
+        await syncUserProfile(currentUser);
         const { data } = await supabase
           .from("subscriptions")
           .select("id")
           .eq("userId", currentUser.uid)
           .in("status", ["active", "trialing"])
           .limit(1);
+        if (!alive) return;
         setHasSubscription(Boolean(data && data.length > 0));
       }
-      setSubscriptionLoading(false);
+      if (alive) setSubscriptionLoading(false);
     };
 
     checkSubscription();
+    return () => { alive = false; };
   }, [currentUser]);
 
   if (loading || subscriptionLoading) {
@@ -64,8 +69,8 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
     return <Navigate to="/login" replace />;
   }
 
-  if (!hasSubscription) {
-    //return <Navigate to="/billing" replace />;
+  if (requireSubscription && !hasSubscription) {
+    return <Navigate to="/billing" replace />;
   }
 
   return <DashboardLayout>{children}</DashboardLayout>;
@@ -187,6 +192,7 @@ function HomeWithCheckoutResume() {
 }
 
 const router = createBrowserRouter([
+  { path: '/reset-password', element: <ResetPasswordPage /> },
   { path: '/app-checkout', element: <AppCheckoutPage /> },
   { path: '/checkout-return', element: <CheckoutReturnPage /> },
   {
@@ -279,7 +285,7 @@ const router = createBrowserRouter([
   {
     path: "/subscription",
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute requireSubscription={false}>
         <ActiveSubscriptionPage />
       </ProtectedRoute>
     ),
@@ -287,7 +293,7 @@ const router = createBrowserRouter([
   {
     path: "/billing/active-subscription",
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute requireSubscription={false}>
         <ActiveSubscriptionPage />
       </ProtectedRoute>
     ),
@@ -295,7 +301,7 @@ const router = createBrowserRouter([
   {
     path: "/billing/subscription",
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute requireSubscription={false}>
         <ActiveSubscriptionPage />
       </ProtectedRoute>
     ),
@@ -303,7 +309,7 @@ const router = createBrowserRouter([
   {
     path: "/billing/tokens",
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute requireSubscription={false}>
         <TokensPurchasePage />
       </ProtectedRoute>
     ),
@@ -319,7 +325,7 @@ const router = createBrowserRouter([
   {
     path: "/tokensai",
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute requireSubscription={false}>
         <TokensPurchasePage />
       </ProtectedRoute>
     ),

@@ -1,4 +1,5 @@
 import { usesExternalCheckout } from '@/lib/externalCheckout';
+import { useBillingRefresh } from '@/hooks/useBillingRefresh';
 import { useExternalCheckoutLaunch } from './useExternalCheckoutLaunch';
 import BillingPaywall from './BillingPaywall';
 import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
@@ -93,17 +94,16 @@ export default function TokensPurchasePage() {
     }
   }, [selectedPackage]);
 
-  useEffect(() => {
-    const checkUserTokens = async () => {
-      if (currentUser?.uid) {
-      try { setUserTokens(await readTokenBalance()); }
-      catch { toast.error(t('records.loadFailed')); }
-        setLoading(false);
-      }
-    };
-
-    checkUserTokens();
-  }, [currentUser]);
+  const balanceRequest = useRef(0);
+  useEffect(() => () => { balanceRequest.current++; }, [currentUser?.uid]);
+  useBillingRefresh(() => {
+    const request = ++balanceRequest.current;
+    void readTokenBalance().then(balance => {
+      if (request === balanceRequest.current) setUserTokens(balance);
+    }).catch(() => {
+      if (request === balanceRequest.current) toast.error(t('records.loadFailed'), { id: 'token-balance-load' });
+    }).finally(() => { if (request === balanceRequest.current) setLoading(false); });
+  }, currentUser?.uid);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

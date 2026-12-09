@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import i18n from 'i18next';
 import { createClient, type User as SupabaseUser } from '@supabase/supabase-js';
+import './passwordRecovery';
 
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://xfqmknrtozlxoscotcqa.supabase.co';
 export const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_2y7JVetNKfSr-0bBR19srg_Thlc65NA';

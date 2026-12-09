@@ -83,6 +83,36 @@ async function billingPage(page: Page, status: string | null = 'past_due', confi
   return state;
 }
 
+test('billing return refreshes a late subscription without a page reload or another sign-in', async ({ page }) => {
+  const state = await billingPage(page, 'past_due');
+  await page.goto('/billing/active-subscription');
+  await expect(page.getByText(en.billingRecovery.status.past_due, { exact: true }).first()).toBeVisible();
+  state.status = 'active';
+  await page.evaluate(() => window.dispatchEvent(new Event('boxbin:billing-refresh')));
+  await expect(page.getByText(en.billingRecovery.status.active, { exact: true }).first()).toBeVisible();
+  expect(state.operations).not.toContain('create_subscription');
+});
+
+test('a missing subscription has an honest empty state and the dashboard leads to plan selection', async ({ page }) => {
+  await billingPage(page, null);
+  await page.goto('/billing/active-subscription');
+  await expect(page.getByText(en.subscription.noPlan, { exact: true })).toBeVisible();
+  await page.goto('/home');
+  await expect(page).toHaveURL(/\/billing$/);
+});
+
+test('new social users wait for Free initialization before the dashboard subscription check', async ({ page }) => {
+  const state = await billingPage(page, null);
+  await page.route('**/rest/v1/rpc/app_sync_profile', async route => {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    state.status = 'active';
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: owner }) });
+  });
+  await page.goto('/home');
+  await expect(page.getByRole('main')).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+});
+
 for (const width of [390, 1280]) {
   test(`overdue subscription updates card and pays existing invoice (${width}px)`, async ({ page }, info) => {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
@@ -783,7 +813,7 @@ test('iOS continue is followed directly by exactly Terms and Privacy links', asy
   const section = page.locator('[data-external-checkout]');
   await expect(section.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
   await expect(section.getByRole('link')).toHaveCount(2);
-  await expect(section.getByRole('link', { name: 'Terms', exact: true })).toBeVisible();
+  await expect(section.getByRole('link', { name: en.billingLegal.termsShort, exact: true })).toBeVisible();
   await expect(section.getByRole('link', { name: 'Privacy', exact: true })).toBeVisible();
   await expect(section.locator('summary')).toHaveCount(0);
   const button = await section.getByRole('button', { name: 'Continue', exact: true }).boundingBox();
@@ -837,7 +867,8 @@ for (const native of [false, true]) {
     expect(state.requests.every(r => ['plans', 'saved_payment_methods'].includes(r.operation))).toBe(true);
     expect(await page.evaluate(() => (window as any).__stripeCalls.confirm)).toBe(0);
     await page.reload();
-    await expect(page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true })).toHaveCount(2);
+    // Reload plays the browser intro again before the catalog can load.
+    await expect(page.getByRole('button', { name: en.tokens.selectPackageBtn, exact: true })).toHaveCount(2, { timeout: 15000 });
     await expect(page.getByRole('dialog')).toHaveCount(0);
     if (native) expect(await page.evaluate(() => (window as any).__externalRequests.length)).toBe(0);
   });

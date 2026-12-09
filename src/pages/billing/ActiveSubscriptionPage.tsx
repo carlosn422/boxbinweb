@@ -1,4 +1,5 @@
 import { useExternalCheckoutLaunch } from './useExternalCheckoutLaunch';
+import { useBillingRefresh } from '@/hooks/useBillingRefresh';
 import ExternalCheckoutButton from './ExternalCheckoutButton';
 import { usesExternalCheckout, openExternalCheckout, finishAppCheckout } from '@/lib/externalCheckout';
 import CheckoutPresentation, { prefersCheckoutSheet } from './CheckoutPresentation';
@@ -7,7 +8,7 @@ import { isReactNativeWebView } from '@/lib/nativeApp';
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Loader2,
@@ -201,28 +202,33 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
     }
   };
 
+  const subscriptionRequest = useRef(0);
+  useEffect(() => () => { subscriptionRequest.current++; }, [currentUser?.uid]);
   const fetchSubscription = useCallback(async () => {
     if (!currentUser?.uid) { setLoading(false); return; }
+    const request = ++subscriptionRequest.current;
     setLoadWarning(null);
     try {
       const { data: sub, error } = await supabase.from('subscriptions').select('*').eq('userId', currentUser.uid).maybeSingle();
+      if (request !== subscriptionRequest.current) return;
       if (error) throw error;
-      setSubscription(sub);
+      setSubscription((previous: any) => sub ? { ...(previous?.planId === sub.planId ? previous : {}), ...sub } : null);
       if (sub?.planId) {
         try {
           const stripePlan = await getStripePlanById(sub.planId);
+          if (request !== subscriptionRequest.current) return;
           setSubscription({
             ...sub, plan: stripePlan.product?.name, price: stripePlan.unit_amount / 100,
             currency: stripePlan.currency, interval: stripePlan.recurring?.interval,
             metadata: stripePlan.metadata ?? {},
           });
-        } catch { setLoadWarning(t('billingRecovery.planDetailsUnavailable')); }
+        } catch { if (request === subscriptionRequest.current) setLoadWarning(t('billingRecovery.planDetailsUnavailable')); }
       }
-    } catch { setLoadWarning(t('billingRecovery.loadFailed')); }
-    finally { setLoading(false); }
+    } catch { if (request === subscriptionRequest.current) setLoadWarning(t('billingRecovery.loadFailed')); }
+    finally { if (request === subscriptionRequest.current) setLoading(false); }
   }, [currentUser?.uid, t]);
 
-  useEffect(() => { void fetchSubscription(); }, [fetchSubscription]);
+  useBillingRefresh(() => { void fetchSubscription(); }, currentUser?.uid);
 
   const refreshSubscription = async () => {
     setRedirecting(true);
@@ -249,7 +255,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
 
   const isReactNative = Boolean((window as any).ReactNativeWebView);
   const isActive = ["active", "trialing"].includes(subscription?.status);
-  const planName = subscription?.plan || t("subscription.planUnknown") || "Basic / Trial";
+  const planName = subscription?.plan || t(subscription ? 'subscription.planUnknown' : 'subscription.noPlan');
   const planPrice = subscription?.price != null ? new Intl.NumberFormat(undefined, { style: "currency", currency: subscription.currency || "usd" }).format(subscription.price) : "—";
   const interval = subscription?.interval || "month";
   const binsLimit = subscription?.metadata?.bins || "—";
