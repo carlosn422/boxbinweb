@@ -15,9 +15,9 @@ async function harness() {
         return { data: result.rows[0].r };
       } catch (error) { return { error: { code: error.code, message: error.message } }; }
     },
-    from() {
+    from(table) {
       const query = { select() { return query; }, eq() { return query; },
-        async limit() { return { data: (await db.query('select * from subscriptions where "userId"=$1', [A])).rows }; },
+        async limit() { return { data: (await db.query(table === 'account_deletions' ? 'select * from account_deletions where actor=$1' : 'select * from subscriptions where "userId"=$1', [A])).rows }; },
         async maybeSingle() { return { data: (await query.limit()).data[0] || null }; },
       };
       return query;
@@ -87,6 +87,18 @@ async function harness() {
   }
   return { db, api, ctx, calls, subscriptions, newSub, create, reserve, save, event, loseResponse() { loseResponse = true; } };
 }
+
+test('late Stripe webhook acknowledges a deleted account without recreating subscription or tokens', async () => {
+  const h=await harness();
+  try {
+    await h.db.query('select account_delete($1,$2)',[A,randomUUID()]);
+    const response=await h.event(h.newSub('sub_afterDelete','active'));
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).ignored,'account_deleted');
+    assert.equal((await h.db.query('select count(*) n from subscriptions')).rows[0].n,0);
+    assert.equal(h.calls.length,0);
+  } finally { await h.db.close(); }
+});
 
 test('checkout lease excludes simultaneous requests, releases by owner token and is server-only', async () => {
   const h = await harness();

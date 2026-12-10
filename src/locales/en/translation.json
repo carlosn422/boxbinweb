@@ -1436,5 +1436,34 @@
     "openFailed": "The token store couldn’t open. Please try again.",
     "text": "Switch to chat",
     "close": "Close"
+  },
+  "accountDeletion": {
+    "title": "Delete account",
+    "accepted": "Account deletion accepted",
+    "back": "Back",
+    "cancel": "Cancel",
+    "done": "Done",
+    "checkStatus": "Check deletion status",
+    "signIn": "Sign in to manage your account",
+    "explanation": "This permanently deletes your BoxBin account, inventory, AI history and unused tokens. Stripe subscriptions will be canceled, saved cards removed, and associated files cleaned up. This cannot be undone.",
+    "retention": "Files and external services may take a few minutes to finish. Payment and order records needed for accounting may be retained. If you subscribed through the App Store, manage that subscription in Apple Settings.",
+    "confirm": "I understand that my account and its data will be permanently deleted.",
+    "verify": "Confirm identity with {{provider}}",
+    "working": "Deleting account…",
+    "cleanup_pending": "Your BoxBin account and database records have been deleted. File cleanup and payment-provider cancellation are still processing automatically. Keep this status link to check completion.",
+    "completed": "Your account, associated database records and identified files have been deleted. The queued payment-provider and Apple authorization cleanup has finished.",
+    "errors": {
+      "ACCOUNT_UNAVAILABLE": "We could not confirm the result. Please try again; the same deletion request will be checked before continuing.",
+      "ACCOUNT_TRANSACTION_FAILED": "The database deletion failed and was rolled back. Your account data has not been partially deleted. Please try again.",
+      "ACCOUNT_REAUTH_REQUIRED": "Please sign in again to confirm your identity, then retry. For email sign-in, check your password.",
+      "ACCOUNT_IDENTITY_MISMATCH": "The sign-in belongs to a different account. Nothing was deleted. Sign in to the account you want to delete.",
+      "ACCOUNT_APPLE_REQUIRED": "Confirm your identity with Apple again so we can disconnect your Apple authorization.",
+      "ACCOUNT_APPLE_REAUTH": "Apple could not confirm your authorization. Please sign in with Apple again and retry.",
+      "ACCOUNT_APPLE_DEVICE": "Open my.boxbin.app/delete-account in your browser to verify with Apple and request deletion.",
+      "ACCOUNT_CHECKOUT_BUSY": "A payment is still being processed. Wait for it to finish before deleting your account.",
+      "ACCOUNT_SHARED_IDENTITY": "This account has a shared identity mapping that needs to be resolved before safe deletion. Contact BoxBin support.",
+      "ACCOUNT_CONFIGURATION": "Account deletion is temporarily unavailable. Your account has not been deleted. Please try again later.",
+      "ACCOUNT_STATUS_UNAVAILABLE": "The status could not be loaded. Keep this link and check again shortly."
+    }
   }
 }

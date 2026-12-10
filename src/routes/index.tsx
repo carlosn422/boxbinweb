@@ -5,6 +5,7 @@ import { isReactNativeWebView } from '@/lib/nativeApp';
 import { useAuth } from "@/context/AuthContext";
 import LoginPage from "@/pages/auth/login";
 import ResetPasswordPage from '@/pages/auth/ResetPasswordPage';
+import DeleteAccountPage from '@/pages/auth/DeleteAccountPage';
 import HomeScreen from "@/pages/dashboard/home";
 import BillingPage from "@/pages/billing";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
@@ -192,6 +193,7 @@ function HomeWithCheckoutResume() {
 }
 
 const router = createBrowserRouter([
+  { path: '/delete-account', element: <DeleteAccountPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
   { path: '/app-checkout', element: <AppCheckoutPage /> },
   { path: '/checkout-return', element: <CheckoutReturnPage /> },

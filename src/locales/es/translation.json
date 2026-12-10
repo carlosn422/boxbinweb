@@ -1436,5 +1436,34 @@
     "openFailed": "No pudimos abrir la tienda de tokens. Inténtalo de nuevo.",
     "text": "Cambiar al chat",
     "close": "Cerrar"
+  },
+  "accountDeletion": {
+    "title": "Eliminar cuenta",
+    "accepted": "Eliminación de cuenta aceptada",
+    "back": "Volver",
+    "cancel": "Cancelar",
+    "done": "Listo",
+    "checkStatus": "Ver estado de eliminación",
+    "signIn": "Inicia sesión para gestionar tu cuenta",
+    "explanation": "Esto elimina permanentemente tu cuenta de BoxBin, inventario, historial de IA y tokens sin usar. Se cancelarán las suscripciones de Stripe, se quitarán las tarjetas guardadas y se borrarán los archivos asociados. No se puede deshacer.",
+    "retention": "La limpieza de archivos y servicios externos puede tardar unos minutos. Los registros de pagos y pedidos necesarios para contabilidad pueden conservarse. Si te suscribiste mediante App Store, gestiona esa suscripción en los ajustes de Apple.",
+    "confirm": "Entiendo que mi cuenta y sus datos se eliminarán permanentemente.",
+    "verify": "Confirmar identidad con {{provider}}",
+    "working": "Eliminando cuenta…",
+    "cleanup_pending": "Tu cuenta de BoxBin y sus registros de base de datos se eliminaron. La limpieza de archivos y la cancelación con el proveedor de pagos continúan automáticamente. Guarda este enlace para consultar cuándo terminan.",
+    "completed": "Tu cuenta, sus registros de base de datos y los archivos identificados se eliminaron. También terminaron las tareas pendientes con el proveedor de pagos y la autorización de Apple.",
+    "errors": {
+      "ACCOUNT_UNAVAILABLE": "No pudimos confirmar el resultado. Inténtalo de nuevo; primero se comprobará la misma solicitud de eliminación.",
+      "ACCOUNT_TRANSACTION_FAILED": "Falló la eliminación en la base de datos y se revirtió la transacción. Los datos de tu cuenta no se eliminaron parcialmente. Inténtalo de nuevo.",
+      "ACCOUNT_REAUTH_REQUIRED": "Vuelve a iniciar sesión para confirmar tu identidad y reintenta. Si usas correo, revisa tu contraseña.",
+      "ACCOUNT_IDENTITY_MISMATCH": "El inicio de sesión corresponde a otra cuenta. No se eliminó nada. Entra con la cuenta que quieres eliminar.",
+      "ACCOUNT_APPLE_REQUIRED": "Confirma nuevamente tu identidad con Apple para poder desconectar tu autorización.",
+      "ACCOUNT_APPLE_REAUTH": "Apple no pudo confirmar tu autorización. Inicia sesión con Apple nuevamente y reintenta.",
+      "ACCOUNT_APPLE_DEVICE": "Abre my.boxbin.app/delete-account en tu navegador para verificar tu identidad con Apple y solicitar la eliminación.",
+      "ACCOUNT_CHECKOUT_BUSY": "Hay un pago en proceso. Espera a que termine antes de eliminar tu cuenta.",
+      "ACCOUNT_SHARED_IDENTITY": "Esta cuenta tiene una vinculación de identidad compartida que debe resolverse antes de eliminarla con seguridad. Contacta al soporte de BoxBin.",
+      "ACCOUNT_CONFIGURATION": "La eliminación de cuentas no está disponible por el momento. Tu cuenta no se eliminó. Inténtalo más tarde.",
+      "ACCOUNT_STATUS_UNAVAILABLE": "No se pudo cargar el estado. Guarda este enlace y vuelve a consultarlo en unos momentos."
+    }
   }
 }

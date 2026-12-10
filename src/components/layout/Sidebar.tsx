@@ -10,7 +10,7 @@ import { openBinCopilot } from "@/services/boxbinCopilotService";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 import { LanguageSelector } from "./LanguageSelector";
-import { Mic, Home, QrCode, MapPin, Users, CreditCard, Sparkles, Download, LogOut, ChevronLeft, ChevronRight, MoreHorizontal, Bot, ShoppingBag, BookOpen } from "lucide-react";
+import { Mic, Home, QrCode, MapPin, Users, CreditCard, Sparkles, Download, LogOut, ChevronLeft, ChevronRight, MoreHorizontal, Bot, ShoppingBag, BookOpen, Trash2 } from "lucide-react";
 
 interface SidebarProps { className?: string; }
 
@@ -144,6 +144,9 @@ export function Sidebar({ className }: SidebarProps) {
       </div>}
       <button className={cn("boxbin-logout", compact && "is-compact")} onClick={handleLogout} title={t("sidebar.logout")} aria-label={t("sidebar.logout")}>
         <LogOut />{!compact && <span>{t("sidebar.logout")}</span>}
+      </button>
+      <button className={cn("boxbin-logout", compact && "is-compact")} onClick={() => goTo('/delete-account')} title={t('accountDeletion.title')} aria-label={t('accountDeletion.title')}>
+        <Trash2 />{!compact && <span>{t('accountDeletion.title')}</span>}
       </button>
     </>
   );

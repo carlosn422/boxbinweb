@@ -38,6 +38,9 @@ async function fixture() {
     insert into items(id,name,cuantity,value,"binId","userId") values('secret','Secreto','1','999','b-box','${B}');`);
   await db.exec(fs.readFileSync(path.join(root,'tests/fixtures/crud-base.sql'),'utf8'));
   await db.exec(`alter table auth.users add column email text;
+    create table auth.identities(id text primary key, user_id uuid references auth.users(id) on delete cascade,provider text);
+    create table auth.sessions(id uuid primary key default gen_random_uuid(),user_id uuid references auth.users(id) on delete cascade);
+    alter table public.items add column if not exists "imageUrl" text;
     create schema storage; create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,owner_id text);
     create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;
     alter table storage.objects enable row level security;`);

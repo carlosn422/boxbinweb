@@ -41,6 +41,11 @@ export async function billingWebhook(req: Request) {
       actor = data;
     }
     if (!actor) return json({ received: true, ignored: 'not_boxbin_checkout' });
+    // Account deletion commits before Stripe cleanup. Late provider events must
+    // be acknowledged without re-creating the removed account or its balance.
+    const deleted = await db.from('account_deletions').select('id').eq('actor', actor).maybeSingle();
+    if (deleted.error) throw deleted.error;
+    if (deleted.data) return json({ received: true, ignored: 'account_deleted' });
     const { data: owner, error } = await db.rpc('copilot_owner', { p_actor: actor });
     if (error) throw error;
     const ctx: Context = { actor, owner: String(owner), db };

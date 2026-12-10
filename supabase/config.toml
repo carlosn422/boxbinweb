@@ -26,3 +26,7 @@ verify_jwt = false
 verify_jwt = false
 [functions.validate-coupon]
 verify_jwt = false
+
+# User requests validate their JWT; cleanup uses a dedicated server-only secret.
+[functions.boxbin-delete-account]
+verify_jwt = false
