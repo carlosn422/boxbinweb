@@ -60,6 +60,8 @@ export default function DeleteAccountPage() {
       const receipt = localStorage.getItem(receiptKey) || crypto.randomUUID();
       localStorage.setItem(receiptKey, receipt);
       const result = await deleteAccount(receipt, apple ? session.provider_refresh_token || undefined : undefined);
+      const finalReceipt = result.receipt || receipt;
+      localStorage.setItem(receiptKey, finalReceipt);
       setState(result);
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith('boxbin-delete:') && [actor, currentUser.uid].some(id => key.endsWith(id) || key.includes(`:${id}:`) || key.includes(`_${id}_`))) localStorage.removeItem(key);
@@ -67,7 +69,7 @@ export default function DeleteAccountPage() {
       localStorage.removeItem('impersonatedUser');
       await supabase.auth.signOut({ scope: 'local' });
       // Keep the receipt across reloads without sending it as an HTTP query/referrer.
-      window.location.replace(`/delete-account#receipt=${receipt}`);
+      window.location.replace(`/delete-account#receipt=${finalReceipt}`);
     } catch (e) { setError(e instanceof Error ? e.message : 'ACCOUNT_UNAVAILABLE'); }
     finally { setBusy(false); inFlight.current = false; }
   }
