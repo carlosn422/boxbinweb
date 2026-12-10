@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture, loadTS, A, B } = require('./helpers/runtime.cjs');
 const { webcrypto } = require('node:crypto');
+const fs = require('node:fs');
 const R = '33333333-3333-4333-8333-333333333333';
 const L = '44444444-4444-4444-8444-444444444444';
 async function seeded() {
@@ -103,6 +104,21 @@ test('failed provider tasks persist, leases prevent double claim, successful ret
     }
     assert.equal(await count(db,'account_deletion_tasks'),0);
     assert.ok((await db.query('select completed_at from account_deletions')).rows[0].completed_at);
+  } finally { await db.close(); }
+});
+
+test('legacy video backfill maps complete jobs, remains idempotent and preserves other owners', async () => {
+  const db = await seeded();
+  try {
+    await db.exec(`insert into video_processing_jobs(id,"userId") values('job-a','${A}'),('job-b','${B}');
+      insert into storage.objects(bucket_id,name) values('binventory-storage','video_processing/job-a/frame1.jpg'),('binventory-storage','video_processing/job-a/frame2.jpg'),('binventory-storage','video_processing/job-b/frame1.jpg'),('binventory-storage','video_processing/unknown/frame1.jpg');`);
+    const migration=fs.readFileSync('supabase/migrations/202612090003_account_deletion_legacy_media.sql','utf8');
+    await db.exec(migration); await db.exec(migration);
+    assert.equal((await db.query("select count(*) n from account_legacy_storage where name like 'video_processing/%'")).rows[0].n,3);
+    await remove(db);
+    const paths=(await db.query("select payload->>'name' path from account_deletion_tasks where kind='storage'")).rows.map(r=>r.path);
+    assert.ok(paths.includes('video_processing/job-a/frame1.jpg'));assert.ok(paths.includes('video_processing/job-a/frame2.jpg'));
+    assert.ok(!paths.includes('video_processing/job-b/frame1.jpg'));assert.ok(!paths.includes('video_processing/unknown/frame1.jpg'));
   } finally { await db.close(); }
 });
 

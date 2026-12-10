@@ -32,7 +32,8 @@ forged worker secrets and direct unauthorized RPC calls. Stripe's existing
 webhook already has `verify_jwt=false` and verifies `Stripe-Signature`; this
 deployment preserves its authentication mechanism instead of weakening it.
 
-1. Apply `202612090002_account_deletion.sql` after backing up the existing schema.
+1. Apply `202612090002_account_deletion.sql` and
+   `202612090003_account_deletion_legacy_media.sql` after backing up the existing schema.
 2. Set server secrets: `ACCOUNT_DELETION_WORKER_SECRET` (random),
    `ACCOUNT_DELETION_ENCRYPTION_KEY` (base64 32 random bytes),
    `APPLE_SIGN_IN_PRIVATE_KEY` (P8), `APPLE_SIGN_IN_KEY_ID`,
@@ -68,8 +69,9 @@ legacy order/delivery records, not authoritative account ownership. Retention of
 those records and database backups needs an explicit operational retention policy.
 
 Storage cleanup covers Auth-owned objects, the canonical owner/UUID folders and
-legacy objects associated with inventory when the migration runs. Legacy files
-shared with another owner are preserved. Unreferenced imported files without
+legacy objects associated with inventory when the migration runs. Files from
+known video-processing jobs (including sibling frames) are mapped too. Legacy
+files shared with another owner are preserved. Unreferenced imported files without
 ownership cannot safely be assigned to an account; audit those separately rather
 than deleting other people's files. New uploads must keep owner-prefixed paths.
 
