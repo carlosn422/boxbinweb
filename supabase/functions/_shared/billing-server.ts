@@ -146,8 +146,11 @@ async function savedPaymentsOperation(ctx: Context, body: Record<string, any>) {
     if (!['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) throw new BillingError('BILLING_PAYMENT_PENDING', 409);
     const method = body.savedPaymentMethodId ? await savedCard(ctx, body.savedPaymentMethodId) : null;
     const save = body.savePaymentMethod === true && !method;
-    const customer = method?.customer || (save ? await paymentCustomer(ctx) : '');
-    await stripeRequest(`payment_intents/${intent.id}`, 'POST', { customer, setup_future_usage: save ? 'on_session' : '',
+    // Customer association is not permission to save a card. Keep an existing
+    // customer when opting out; sending customer="" can reject the update.
+    const customer = method?.customer || (save ? await paymentCustomer(ctx) : undefined);
+    await stripeRequest(`payment_intents/${intent.id}`, 'POST', { customer,
+      setup_future_usage: save ? 'on_session' : intent.setup_future_usage ? '' : undefined,
       metadata: { boxbin_save_requested: save ? 'true' : 'false' } });
     return { success: true };
   }

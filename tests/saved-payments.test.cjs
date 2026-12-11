@@ -34,7 +34,14 @@ function fixture() {
         return Response.json(pm);
       }
       if (path === 'payment_intents/pi_A') {
-        if (options.method === 'POST') { intent.customer = body.get('customer'); intent.setup_future_usage = body.get('setup_future_usage'); intent.metadata.boxbin_save_requested = body.get('metadata[boxbin_save_requested]'); }
+        if (options.method === 'POST') {
+          if (body.has('customer')) {
+            if (!body.get('customer')) return Response.json({ error: { type: 'invalid_request_error' } }, { status: 400 });
+            intent.customer = body.get('customer');
+          }
+          if (body.has('setup_future_usage')) intent.setup_future_usage = body.get('setup_future_usage');
+          intent.metadata.boxbin_save_requested = body.get('metadata[boxbin_save_requested]');
+        }
         return Response.json(intent);
       }
       if (path === 'subscriptions/sub_A' || path === 'subscriptions') return Response.json(sub);
@@ -121,4 +128,14 @@ test('a shared inventory subscription does not let another member remember the o
   f.local.push({ stripeSubscriptionId: 'sub_A' });
   await assert.rejects(() => f.api.billingOperation(f.ctx, { operation: 'remember_payment_method', subscriptionId: 'sub_A', consent: true }), /BILLING_FORBIDDEN/);
   assert.equal(f.calls.some(call => call.path.startsWith('payment_methods/') && call.method === 'POST'), false);
+});
+
+test('a new token payment opens without saving or sending empty Stripe customer fields', async () => {
+  const f = fixture(); Object.assign(f.intent, { status: 'requires_payment_method', customer: null, setup_future_usage: null });
+  await f.api.billingOperation(f.ctx, { operation: 'configure_token_payment_method', paymentIntentId: 'pi_A', savePaymentMethod: false });
+  const update = f.calls.find(call => call.path === 'payment_intents/pi_A' && call.method === 'POST');
+  assert.equal(update.body.has('customer'), false);
+  assert.equal(update.body.has('setup_future_usage'), false);
+  assert.equal(f.intent.customer, null);
+  assert.equal(f.intent.metadata.boxbin_save_requested, 'false');
 });

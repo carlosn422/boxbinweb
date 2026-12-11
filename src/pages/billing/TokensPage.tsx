@@ -53,7 +53,7 @@ function estimateTokenUsage(tokens: number) {
 }
 
 export default function TokensPurchasePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -582,7 +582,7 @@ export default function TokensPurchasePage() {
                       </span>
                     </div>
 
-                    <Elements stripe={stripePromise}>
+                    <Elements stripe={stripePromise} options={{ locale: i18n.resolvedLanguage === 'es' ? 'es' : 'en' }}>
                       <TokenCheckoutForm
                         packageId={selectedPackage}
                         currency={currentPkg?.currency || "usd"}

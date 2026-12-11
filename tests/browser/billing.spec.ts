@@ -884,3 +884,85 @@ test('call token link rejects an unavailable package without starting a payment'
   expect(state.operations.length).toBeGreaterThan(0);
   expect(state.operations.every(operation => operation === 'plans')).toBe(true);
 });
+
+for (const kind of ['subscription', 'tokens'] as const) {
+  test(`Pixel native ${kind}: summary, optional save, open error and cancel`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    const state = await billingPage(page, kind === 'subscription' ? 'active' : null);
+    if (kind === 'subscription') {
+      state.catalog = [{ ...state.catalog[0], id: 'price_B', unit_amount: 2000, product: { name: 'Pro' } }];
+      await page.route('**/rest/v1/subscriptions*', route => {
+        const sub = { id: 'local_sub', userId: owner, status: 'active', planId: 'price_A', stripeSubscriptionId: null };
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify(route.request().headers().accept?.includes('vnd.pgrst.object') ? sub : [sub]) });
+      });
+    } else {
+      state.catalog = [{ id: 'price_tokens', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: '4,000 AI Tokens' } }];
+    }
+    await page.addInitScript(() => {
+      const w = window as any; w.__nativeMessages = [];
+      w.__BOXBIN_NATIVE_PAYMENTS__ = { version: 1, savedPaymentMethods: true };
+      w.ReactNativeWebView = { postMessage: (message: string) => w.__nativeMessages.push(JSON.parse(message)) };
+    });
+    await page.goto(kind === 'subscription' ? '/subscription' : '/tokensai');
+    if (kind === 'subscription') await page.getByRole('button', { name: en.subscription.upgrade, exact: true }).first().click();
+    await page.getByRole('button', { name: kind === 'subscription' ? en.subscription.selectPlan : en.tokens.selectPackageBtn, exact: true }).click();
+    const checkout = page.locator('.checkout-sheet');
+    await expect(checkout.locator('.checkout-purchase-summary')).toBeVisible();
+    await expect(checkout.locator('#savePaymentMethod')).not.toBeChecked();
+    const pay = checkout.locator('[data-checkout-primary]');
+    await expect(pay).toHaveCSS('background-color', 'rgb(121, 213, 177)');
+    await page.screenshot({ path: info.outputPath(`pixel-${kind}.png`), animations: 'disabled' });
+    await pay.click();
+    const requests = () => page.evaluate(() => (window as any).__nativeMessages.filter((m: any) => m.type === 'NATIVE_CHECKOUT_REQUEST'));
+    await expect.poll(async () => (await requests()).length).toBe(1);
+    expect((await requests())[0].savePaymentMethod).toBe(false);
+    await page.evaluate(id => window.dispatchEvent(new CustomEvent('boxbin:native-payment-result', { detail: { requestId: id, status: 'error', code: 'NATIVE_PAYMENT_OPEN_FAILED' } })), (await requests())[0].requestId);
+    await expect(checkout.getByRole('alert')).toHaveText(en.nativePayments.openFailed);
+    await pay.click();
+    await expect.poll(async () => (await requests()).length).toBe(2);
+    await page.evaluate(id => window.dispatchEvent(new CustomEvent('boxbin:native-payment-result', { detail: { requestId: id, status: 'canceled' } })), (await requests())[1].requestId);
+    await expect(checkout.getByRole('alert')).toHaveCount(0);
+    await expect(pay).toBeEnabled();
+    await checkout.getByRole('button', { name: en.billingSheet.close, exact: true }).click();
+    await expect(checkout).toHaveCount(0);
+    expect(state.operations.every(op => op === 'plans')).toBe(true);
+  });
+}
+
+for (const kind of ['subscription', 'tokens'] as const) {
+  test(`app language overrides web English and updates a mounted ${kind} checkout`, async ({ page }, info) => {
+    const es = JSON.parse(readFileSync('src/locales/es/translation.json', 'utf8'));
+    await page.setViewportSize({ width: 412, height: 915 });
+    const state = await billingPage(page, kind === 'subscription' ? 'active' : null);
+    if (kind === 'subscription') {
+      state.catalog = [{ ...state.catalog[0], id: 'price_B', unit_amount: 2000, product: { name: 'Pro' } }];
+      await page.route('**/rest/v1/subscriptions*', route => {
+        const sub = { id: 'local_sub', userId: owner, status: 'active', planId: 'price_A', stripeSubscriptionId: null };
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify(route.request().headers().accept?.includes('vnd.pgrst.object') ? sub : [sub]) });
+      });
+    } else state.catalog = [{ id: 'price_tokens', unit_amount: 100, currency: 'usd', metadata: { tokens: '4000' }, product: { name: '4,000 AI Tokens' } }];
+    await page.addInitScript(() => {
+      const w = window as any;
+      localStorage.setItem('lang', 'en');
+      w.__BOXBIN_APP_LANGUAGE__ = 'es';
+      w.__BOXBIN_NATIVE_PAYMENTS__ = { version: 1, savedPaymentMethods: true };
+      w.ReactNativeWebView = { postMessage() {} };
+    });
+    await page.goto(kind === 'subscription' ? '/subscription' : '/tokensai');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+    if (kind === 'subscription') {
+      await expect(page.getByText(es.subscriptionDetails.currentTier, { exact: true })).toBeVisible();
+      await expect(page.getByText('Current Tier', { exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: es.subscription.upgrade, exact: true }).first().click();
+    }
+    await page.getByRole('button', { name: kind === 'subscription' ? es.subscription.selectPlan : es.tokens.selectPackageBtn, exact: true }).click();
+    const checkout = page.locator('.checkout-sheet');
+    await expect(checkout.locator('[data-checkout-primary]')).toHaveText(es.nativePayments.continue);
+    await expect(checkout.getByText(es.savedPayment.save, { exact: false })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`pixel-${kind}-spanish.png`), animations: 'disabled' });
+    await page.evaluate(() => { (window as any).__BOXBIN_APP_LANGUAGE__ = 'en'; window.dispatchEvent(new Event('boxbin:language-changed')); });
+    await expect(checkout.locator('[data-checkout-primary]')).toHaveText(en.nativePayments.continue);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(state.operations.every(op => op === 'plans')).toBe(true);
+  });
+}

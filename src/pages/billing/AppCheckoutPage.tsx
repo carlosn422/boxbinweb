@@ -16,7 +16,7 @@ import ActiveSubscriptionPage from './ActiveSubscriptionPage';
 import { Button } from '@/components/ui/button';
 
 export default function AppCheckoutPage() {
-  const { t } = useTranslation(), { currentUser, refreshUser } = useAuth();
+  const { t, i18n } = useTranslation(), { currentUser, refreshUser } = useAuth();
   const [request] = useState(() => parseAppCheckout(window.location.search));
   const [catalog, setCatalog] = useState<any[] | null>(null), [error, setError] = useState(false), [attempt, setAttempt] = useState(0);
   const [switching, setSwitching] = useState(false);
@@ -61,14 +61,14 @@ export default function AppCheckoutPage() {
     ? !item.recurring && Number(item.metadata?.tokens) > 0 : item.recurring && (item.metadata?.bins !== undefined || item.metadata?.items !== undefined)));
   return <main className="max-w-lg mx-auto p-5 space-y-5">
     {!plan && <header className="flex items-center justify-between gap-4"><h1 className="text-xl font-semibold">{t('externalCheckout.title')}</h1>{returnLink}</header>}
-    {request.kind === 'payment-method' ? <Elements stripe={stripePromise}><PaymentMethodForm onSuccess={() => { finishAppCheckout(); }} /></Elements>
+    {request.kind === 'payment-method' ? <Elements stripe={stripePromise} options={{ locale: i18n.resolvedLanguage === 'es' ? 'es' : 'en' }}><PaymentMethodForm onSuccess={() => { finishAppCheckout(); }} /></Elements>
       : error ? <div role="alert"><p>{t('externalCheckout.failed')}</p><Button onClick={() => setAttempt(value => value + 1)}>{t('subscription.tryAgain')}</Button></div>
       : !catalog ? <p role="status">{t('subscription.loading')}</p>
       : !plan ? <p role="alert">{t('externalCheckout.unavailable')}</p>
       : <CheckoutPresentation desktopDialog title={t('externalCheckout.title')} description={plan.product?.name}
         onDismiss={returnToBoxBin}
         summary={{ price: new Intl.NumberFormat(undefined, { style: 'currency', currency: plan.currency }).format(plan.unit_amount / 100),
-          note: t(request.kind === 'tokens' ? 'billingSheet.oneTimeNote' : 'billingSheet.renewalNote') }}><Elements stripe={stripePromise}>
+          note: t(request.kind === 'tokens' ? 'billingSheet.oneTimeNote' : 'billingSheet.renewalNote') }}><Elements stripe={stripePromise} options={{ locale: i18n.resolvedLanguage === 'es' ? 'es' : 'en' }}>
         {request.kind === 'tokens' ? <TokenCheckoutForm userId={currentUser.uid} packageId={plan.id} tokens={Number(plan.metadata.tokens)} price={plan.unit_amount} currency={plan.currency} />
           : <CheckoutForm userId={currentUser.uid} planId={plan.id} originalPrice={plan.unit_amount} currency={plan.currency} planName={plan.product?.name} recurring={plan.recurring} />}
       </Elements></CheckoutPresentation>}

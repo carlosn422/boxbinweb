@@ -28,7 +28,11 @@ export default function NativePurchaseCheckout({ kind, priceId }: { kind: 'token
       const code = (error as { code?: string })?.code;
       if (alive.current) setError(code === 'BILLING_CARD_SAVE_FAILED' ? 'savedPayment.saveFailed' : code === 'BILLING_INVALID_COUPON' ? 'subscription.checkout.couponInvalid'
         : ['NATIVE_PAYMENT_UNAVAILABLE', 'BILLING_CONFIGURATION'].includes(code || '') ? 'nativePayments.unavailable'
-        : code === 'BILLING_UNAUTHORIZED' ? 'inventory.sessionRequired' : 'nativePayments.pending');
+        : code === 'BILLING_UNAUTHORIZED' ? 'inventory.sessionRequired'
+        : code === 'BILLING_PAYMENT_CANCELED' ? 'nativePayments.canceled'
+        : code === 'BILLING_CARD_DECLINED' ? 'nativePayments.declined'
+        : code === 'NATIVE_PAYMENT_OPEN_FAILED' ? 'nativePayments.openFailed'
+        : 'nativePayments.pending');
     } finally {
       busy.current = false;
       if (alive.current) setLoading(false);
@@ -44,7 +48,7 @@ export default function NativePurchaseCheckout({ kind, priceId }: { kind: 'token
     </div>}
     {savedMethodsSupported && <><SavedPaymentSelector choice={choice} disabled={loading} /><SavePaymentConsent choice={choice} disabled={loading} subscription={kind === 'subscription'} /></>}
     {error && <p role="alert" className="text-sm text-red-500">{t(error)}</p>}
-    <Button onClick={() => void pay()} disabled={loading || choice.forgetting} className="w-full min-h-12 h-auto whitespace-normal rounded-xl">
+    <Button type="button" data-checkout-primary onClick={() => void pay()} disabled={loading || choice.forgetting} className="w-full min-h-12 h-auto whitespace-normal rounded-xl">
       {loading ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}
       {t(loading ? 'nativePayments.opening' : 'nativePayments.continue')}
     </Button>

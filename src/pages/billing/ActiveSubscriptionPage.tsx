@@ -64,7 +64,7 @@ import { AppDownloadBanner } from "@/components/layout/AppDownloadBanner";
 
 
 export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initialUpgradePrice?: string } = {}) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
   const [subscription, setSubscription] = useState<any>(null);
@@ -125,7 +125,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
       setModalState({
         isOpen: true,
         type: "error",
-        message: "Failed to cancel subscription",
+        message: t('subscriptionDetails.cancelFailed'),
       });
     } finally {
       setRedirecting(false);
@@ -155,7 +155,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
       setPlans(sortedPlans);
     } catch (error) {
       console.error("Error fetching plans:", error);
-      setPlansError("Failed to load plans. Please try again later.");
+      setPlansError(t('subscriptionDetails.plansFailed'));
     } finally {
       setPlansLoading(false);
     }
@@ -192,7 +192,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
       });
 
       console.log("Upgrade successful:", result);
-      toast.success("¡Tu suscripción fue actualizada con éxito!");
+      toast.success(t('subscriptionDetails.updated'));
       if (!finishAppCheckout()) window.location.reload();
     } catch (error: any) {
       console.error("Error updating plan:", error);
@@ -304,7 +304,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
               className="h-8 text-xs font-medium border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-2xs"
             >
               <Coins className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-              Tokens Store
+              {t('subscriptionDetails.tokensStore')}
             </Button>
             <Button
               size="sm"
@@ -352,7 +352,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                Current Tier
+                {t('subscriptionDetails.currentTier')}
               </div>
               <div className="text-sm font-bold text-slate-900 truncate">
                 {planName}
@@ -366,10 +366,10 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                Rate / Cycle
+                {t('subscriptionDetails.rateCycle')}
               </div>
               <div className="text-sm font-bold text-slate-900 truncate">
-                {planPrice} <span className="text-xs font-normal text-slate-500">/{interval}</span>
+                {planPrice} <span className="text-xs font-normal text-slate-500">/{t(`subscription.interval.${interval}`)}</span>
               </div>
             </div>
           </div>
@@ -380,10 +380,10 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                Bins Quota
+                {t('subscriptionDetails.binsQuota')}
               </div>
               <div className="text-sm font-bold text-slate-900 truncate">
-                {binsLimit} <span className="text-xs font-normal text-slate-500">bins</span>
+                {binsLimit} <span className="text-xs font-normal text-slate-500">{t('subscriptionDetails.bins')}</span>
               </div>
             </div>
           </div>
@@ -394,10 +394,10 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                Items Quota
+                {t('subscriptionDetails.itemsQuota')}
               </div>
               <div className="text-sm font-bold text-slate-900 truncate">
-                {itemsLimit} <span className="text-xs font-normal text-slate-500">items</span>
+                {itemsLimit} <span className="text-xs font-normal text-slate-500">{t('subscriptionDetails.items')}</span>
               </div>
             </div>
           </div>
@@ -422,7 +422,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                   variant="outline"
                   className="text-xs font-mono font-medium text-slate-600 bg-slate-50 border-slate-200"
                 >
-                  {subscription?.stripeSubscriptionId ? `ID: ${subscription.stripeSubscriptionId.slice(0, 14)}...` : "Trial Mode"}
+                  {subscription?.stripeSubscriptionId ? `ID: ${subscription.stripeSubscriptionId.slice(0, 14)}...` : t('subscriptionDetails.localPlan')}
                 </Badge>
               </CardHeader>
 
@@ -440,7 +440,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                       {binsLimit}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Max QR containers
+                      {t('subscriptionDetails.maxBins')}
                     </div>
                   </div>
 
@@ -455,7 +455,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                       {itemsLimit}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Inventory item catalog
+                      {t('subscriptionDetails.itemCatalog')}
                     </div>
                   </div>
 
@@ -470,7 +470,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                       {locationsLimit}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      Physical sites & warehouses
+                      {t('subscriptionDetails.sites')}
                     </div>
                   </div>
                 </div>
@@ -480,28 +480,28 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-                      BoxBin Copilot AI Included / Month
+                      {t('subscriptionDetails.copilotMonthly')}
                     </h4>
                     <span className="text-[11px] text-slate-500">
-                      + AI Tokens for extra usage
+                      {t('subscriptionDetails.extraTokens')}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-700">
                     <div className="rounded-md border border-slate-200/70 bg-white px-2.5 py-2">
-                      <div className="text-[10px] text-slate-500 uppercase">Saved Chats</div>
-                      <div className="font-bold text-slate-900">{copilotLimits.maxChats} <span className="font-normal text-slate-500">({copilotLimits.maxMessagesPerChat} msgs/chat)</span></div>
+                      <div className="text-[10px] text-slate-500 uppercase">{t('subscriptionDetails.savedChats')}</div>
+                      <div className="font-bold text-slate-900">{copilotLimits.maxChats} <span className="font-normal text-slate-500">({copilotLimits.maxMessagesPerChat} {t('subscriptionDetails.messagesPerChat')}</span></div>
                     </div>
                     <div className="rounded-md border border-slate-200/70 bg-white px-2.5 py-2">
-                      <div className="text-[10px] text-slate-500 uppercase">Text Queries</div>
-                      <div className="font-bold text-slate-900">{copilotLimits.monthlyMessages} <span className="font-normal text-slate-500">/mo</span></div>
+                      <div className="text-[10px] text-slate-500 uppercase">{t('subscriptionDetails.queries')}</div>
+                      <div className="font-bold text-slate-900">{copilotLimits.monthlyMessages} <span className="font-normal text-slate-500">{t('subscriptionDetails.monthShort')}</span></div>
                     </div>
                     <div className="rounded-md border border-slate-200/70 bg-white px-2.5 py-2">
-                      <div className="text-[10px] text-slate-500 uppercase">Photos &amp; AI Imgs</div>
-                      <div className="font-bold text-slate-900">{copilotLimits.monthlyUploads} <span className="font-normal text-slate-500">up ·</span> {copilotLimits.monthlyImages} <span className="font-normal text-slate-500">gen</span></div>
+                      <div className="text-[10px] text-slate-500 uppercase">{t('subscriptionDetails.photosImages')}</div>
+                      <div className="font-bold text-slate-900">{copilotLimits.monthlyUploads} <span className="font-normal text-slate-500">{t('subscriptionDetails.uploadsShort')}</span> {copilotLimits.monthlyImages} <span className="font-normal text-slate-500">{t('subscriptionDetails.generatedShort')}</span></div>
                     </div>
                     <div className="rounded-md border border-slate-200/70 bg-white px-2.5 py-2">
-                      <div className="text-[10px] text-slate-500 uppercase">Voice &amp; Video</div>
-                      <div className="font-bold text-slate-900">{copilotLimits.monthlyVoiceMinutes}m <span className="font-normal text-slate-500">voice ·</span> {copilotLimits.monthlyVideos} <span className="font-normal text-slate-500">vid</span></div>
+                      <div className="text-[10px] text-slate-500 uppercase">{t('subscriptionDetails.voiceVideo')}</div>
+                      <div className="font-bold text-slate-900">{copilotLimits.monthlyVoiceMinutes}m <span className="font-normal text-slate-500">{t('subscriptionDetails.voiceShort')}</span> {copilotLimits.monthlyVideos} <span className="font-normal text-slate-500">vid</span></div>
                     </div>
                   </div>
                 </div>
@@ -509,24 +509,24 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                 {/* Plan Highlights */}
                 <div className="border border-slate-200/70 rounded-lg p-3.5 bg-white space-y-2.5">
                   <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider">
-                    Tier Highlights & Capabilities
+                    {t('subscriptionDetails.highlights')}
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600">
                     <div className="flex items-center gap-2">
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Custom QR / Barcode Smart Labels</span>
+                      <span>{t('subscriptionDetails.labels')}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Executive PDF Inventory Exports</span>
+                      <span>{t('subscriptionDetails.exports')}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Multi-user Collaborative Access</span>
+                      <span>{t('subscriptionDetails.collaboration')}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>AI Multi-Item Container Scanning</span>
+                      <span>{t('subscriptionDetails.scanning')}</span>
                     </div>
                   </div>
                 </div>
@@ -565,14 +565,14 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
                   <Coins className="w-4 h-4 text-amber-600" />
-                  AI Recognition Credits
+                  {t('subscriptionDetails.credits')}
                 </span>
                 <Badge variant="outline" className="text-[10px] font-semibold bg-amber-50 text-amber-700 border-amber-200">
-                  Add-on
+                  {t('subscriptionDetails.addon')}
                 </Badge>
               </div>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Use AI Tokens to scan video/photos and unlock extra BoxBin Copilot chat messages, image uploads, AI illustrations, and voice call minutes once your monthly plan quota is used.
+                {t('subscriptionDetails.tokenInfo')}
               </p>
               <Button
                 variant="outline"
@@ -580,7 +580,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                 onClick={() => navigate(isReactNative ? "/tokens-ai" : "/tokensai")}
                 className="w-full h-8 text-xs font-medium border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center gap-1.5"
               >
-                <span>Purchase AI Tokens</span>
+                <span>{t('subscriptionDetails.buyTokens')}</span>
                 <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
               </Button>
             </Card>
@@ -588,14 +588,14 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
             {/* Payment & Invoicing Info */}
             <Card className="border-slate-200/80 shadow-2xs bg-white rounded-xl p-4 space-y-3">
               <h4 className="text-xs font-semibold text-slate-900">
-                Payment Security & Invoices
+                {t('subscriptionDetails.paymentInfo')}
               </h4>
               <p className="text-xs text-slate-500 leading-relaxed">
-                All subscriptions and charges are processed via Stripe end-to-end encryption. Invoices are dispatched to your account email.
+                {t('subscriptionDetails.paymentDescription')}
               </p>
               <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>PCI-DSS Level 1 Compliant</span>
+                <span>{t('subscriptionDetails.compliance')}</span>
               </div>
             </Card>
           </div>
@@ -743,7 +743,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                             </h3>
                             {isSelected && (
                               <Badge className="bg-slate-900 text-white text-[10px] h-5 px-1.5">
-                                Selected
+                                {t('subscriptionDetails.selected')}
                               </Badge>
                             )}
                           </div>
@@ -767,25 +767,25 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                             {plan.metadata?.bins && (
                               <div className="flex items-center gap-2">
                                 <Package className="w-3.5 h-3.5 text-slate-500" />
-                                <span><strong>{plan.metadata.bins}</strong> Bins</span>
+                                <span><strong>{plan.metadata.bins}</strong> {t('subscriptionDetails.binsTitle')}</span>
                               </div>
                             )}
                             {plan.metadata?.items && (
                               <div className="flex items-center gap-2">
                                 <Zap className="w-3.5 h-3.5 text-slate-500" />
-                                <span><strong>{plan.metadata.items}</strong> Items</span>
+                                <span><strong>{plan.metadata.items}</strong> {t('subscriptionDetails.itemsTitle')}</span>
                               </div>
                             )}
                             {plan.metadata?.locations && (
                               <div className="flex items-center gap-2">
                                 <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                                <span><strong>{plan.metadata.locations}</strong> Locations</span>
+                                <span><strong>{plan.metadata.locations}</strong> {t('subscriptionDetails.locations')}</span>
                               </div>
                             )}
                             <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-500">
                               <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
                               <span>
-                                <strong>{tierCopilot.monthlyMessages}</strong> AI msgs · <strong>{tierCopilot.maxChats}</strong> chats · <strong>{tierCopilot.monthlyVoiceMinutes}m</strong> voice · <strong>{tierCopilot.monthlyImages}</strong> AI imgs/mo
+                                <strong>{tierCopilot.monthlyMessages}</strong> {t('subscriptionDetails.messagesShort')} <strong>{tierCopilot.maxChats}</strong> {t('subscriptionDetails.chatsShort')} <strong>{tierCopilot.monthlyVoiceMinutes}m</strong> {t('subscriptionDetails.voiceShort')} <strong>{tierCopilot.monthlyImages}</strong> {t('subscriptionDetails.imagesShort')}
                               </span>
                             </div>
                           </div>
@@ -806,12 +806,12 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                           {isUpgradingThis ? (
                             <span className="flex items-center justify-center gap-1.5">
                               <Loader2 className="w-3 h-3 animate-spin" />
-                              <span>Processing...</span>
+                              <span>{t('subscriptionDetails.processing')}</span>
                             </span>
                           ) : isSelected ? (
-                            "Current Selection"
+                            t('subscriptionDetails.currentSelection')
                           ) : (
-                            "Select Tier"
+                            t('subscription.selectPlan')
                           )}
                         </Button>
                       </div>
@@ -820,12 +820,14 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
                 </div>}
 
                 {selectedPlan && plans.some(plan => plan.id === selectedPlan) && (
-                  <CheckoutPresentation key={selectedPlan} title={t("subscription.checkoutTitle")} description={plans.find((p: any) => p.id === selectedPlan)?.product?.name} onDismiss={() => setSelectedPlan("")} busy={!!upgradingToPlan}>
+                  <CheckoutPresentation key={selectedPlan} title={t("subscription.checkoutTitle")} description={plans.find((p: any) => p.id === selectedPlan)?.product?.name}
+                    summary={{ price: `${new Intl.NumberFormat(undefined, { style: 'currency', currency: plans.find(p => p.id === selectedPlan)?.currency || 'usd' }).format((plans.find(p => p.id === selectedPlan)?.unit_amount || 0) / 100)} / ${t(`subscription.interval.${plans.find(p => p.id === selectedPlan)?.recurring?.interval || 'month'}`)}`, note: t('billingSheet.renewalNote') }}
+                    onDismiss={() => setSelectedPlan("")} busy={!!upgradingToPlan}>
                   <div className="checkout-upgrade-content mt-6 p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                     <h4 className="text-xs font-semibold text-slate-900 mb-3">
                       {t("subscription.checkoutTitle")}
                     </h4>
-                    {canUpgrade ? <Elements stripe={stripePromise}>
+                    {canUpgrade ? <Elements stripe={stripePromise} options={{ locale: i18n.resolvedLanguage === 'es' ? 'es' : 'en' }}>
                       <CheckoutForm
                         userId={currentUser?.uid}
                         planId={selectedPlan}
@@ -851,7 +853,7 @@ export default function ActiveSubscriptionPage({ initialUpgradePrice }: { initia
       </Dialog>
 
       {showPaymentForm && <CheckoutPresentation desktopDialog title={t('billingRecovery.updateCard')} onDismiss={() => setShowPaymentForm(false)}>
-          <Elements stripe={stripePromise}>
+          <Elements stripe={stripePromise} options={{ locale: i18n.resolvedLanguage === 'es' ? 'es' : 'en' }}>
             <PaymentMethodForm onSuccess={() => {
               setShowPaymentForm(false);
               toast.success(t('billingRecovery.cardUpdated'));
