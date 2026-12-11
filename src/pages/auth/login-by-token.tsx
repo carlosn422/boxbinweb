@@ -7,6 +7,7 @@ import { BoxBinBrand } from "@/components/brand/BoxBinLogo";
 import { ShieldCheck, Lock, AlertCircle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isReactNativeWebView } from '@/lib/nativeApp';
+import i18n, { applyAppLanguage } from '@/i18n';
 
 const LoginByToken = () => {
   const [searchParams] = useSearchParams();
@@ -25,6 +26,7 @@ const LoginByToken = () => {
       const token = searchParams.get("token");
       const refreshToken = searchParams.get("refresh_token") || "";
       const url = searchParams.get("url");
+      const appLanguage = applyAppLanguage(searchParams.get('lang'));
 
       if (!token) {
         navigate("/login?error=invalid_token", { replace: true });
@@ -74,7 +76,14 @@ const LoginByToken = () => {
           setStatusMessage("Redirecting to your workspace...");
         }
 
-        const destination = url || "/home";
+        let destination = url || "/home";
+        if (appLanguage) {
+          const target = new URL(destination, window.location.origin);
+          if (target.origin === window.location.origin) {
+            target.searchParams.set('lang', i18n.resolvedLanguage || appLanguage);
+            destination = target.pathname + target.search + target.hash;
+          }
+        }
         if (isReactNativeWebView()) {
           if (isMounted) navigate(destination, { replace: true });
         } else setTimeout(() => {

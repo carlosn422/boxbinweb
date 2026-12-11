@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setup, owner } from './records-fixture';
+import { readFileSync } from 'node:fs';
 
 async function nativePortal(page: Page, seedSession = true) {
   await setup(page, { seedSession });
@@ -15,6 +16,22 @@ async function nativePortal(page: Page, seedSession = true) {
 }
 
 for (const path of ['/tokens-ai', '/billing']) {
+  test(`native portal preserves app language through session exchange and reload on ${path}`, async ({ page }) => {
+    await nativePortal(page, false);
+    const es = JSON.parse(readFileSync('src/locales/es/translation.json', 'utf8'));
+    const token = `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: owner, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.test`;
+    await page.goto(`/login-by-token?token=${encodeURIComponent(token)}&refresh_token=fixture&url=${encodeURIComponent(path)}&lang=es-MX`);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(path);
+    expect(new URL(page.url()).searchParams.get('lang')).toBe('es');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+    // The shared fixture resets web storage to English on reload. The URL
+    // must retain the app's Spanish choice even without another native event.
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+    expect(await page.evaluate(() => localStorage.getItem('lang'))).toBe('es');
+    await expect(page.getByRole('button', { name: es.nativePortal.backToApp, exact: true })).toBeVisible();
+  });
+
   test(`native portal initializes its own full session and retains it after reload on ${path}`, async ({ page }, info) => {
     // No localStorage fixture seed: the real login-by-token route must establish
     // a session through Supabase, as the app does without auth injection.

@@ -963,6 +963,19 @@ for (const kind of ['subscription', 'tokens'] as const) {
     await page.evaluate(() => { (window as any).__BOXBIN_APP_LANGUAGE__ = 'en'; window.dispatchEvent(new Event('boxbin:language-changed')); });
     await expect(checkout.locator('[data-checkout-primary]')).toHaveText(en.nativePayments.continue);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    // Reproduce Android delivering the language event before the bridge is
+    // exposed. There is deliberately no second language event.
+    await page.evaluate(() => {
+      const w = window as any;
+      const bridge = w.ReactNativeWebView;
+      delete w.ReactNativeWebView;
+      w.__BOXBIN_APP_LANGUAGE__ = 'es-MX';
+      window.dispatchEvent(new Event('boxbin:language-changed'));
+      setTimeout(() => { w.ReactNativeWebView = bridge; }, 300);
+    });
+    await expect(checkout.locator('[data-checkout-primary]')).toHaveText(es.nativePayments.continue);
+    await expect(checkout.getByText(es.savedPayment.save, { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('lang'))).toBe('es');
     expect(state.operations.every(op => op === 'plans')).toBe(true);
   });
 }
